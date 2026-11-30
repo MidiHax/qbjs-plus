@@ -351,7 +351,35 @@ function _QB() {
         return String(value).toUpperCase();
     }
 
+    // qb64-ide: the compiler uses these for STRING * n values and record copies (see qb.js).
+    function fixStr(value, len) {
+        var s = (value == undefined) ? "" : String(value);
+        len = Math.max(0, Math.floor(len));
+        return (s.length >= len) ? s.substring(0, len) : s + " ".repeat(len - s.length);
+    }
+
+    function initFixStr(len) {
+        len = Math.floor(len);
+        return (len > 0) ? "\x00".repeat(len) : "";
+    }
+
+    function copyRec(value) {
+        if (value == null || typeof value != "object" || Object.getPrototypeOf(value) != Object.prototype) {
+            return value;
+        }
+        var copy = {};
+        for (var key in value) {
+            if (Object.prototype.hasOwnProperty.call(value, key)) {
+                copy[key] = copyRec(value[key]);
+            }
+        }
+        return copy;
+    }
+
     return {
+        fixStr: fixStr,
+        initFixStr: initFixStr,
+        copyRec: copyRec,
         initArray: initArray,
         resizeArray: resizeArray,
         arrayValue: arrayValue,

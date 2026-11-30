@@ -210,6 +210,8 @@ var QB = new function() {
     var _locX = 0;
     var _lastTextX = 0;
     var _locY = 0;
+    var _viewTop = 0;     // qb64-ide: VIEW PRINT window, as 0-based rows. _viewBottom is -1 for the
+    var _viewBottom = -1; // default window (every row but the last), -2 after VIEW PRINT (every row)
     var _nextImageId = 1000;
     var _nextFontId = 1000;
     var _printMode = this._FILLBACKGROUND;
@@ -344,6 +346,9 @@ var QB = new function() {
     };
 
     this.start = function() {
+        _resetErrorState(); // qb64-ide
+        _dataBulk = []; // qb64-ide: no DATA left over from the previous run
+        _viewTop = 0; _viewBottom = -1; // qb64-ide: no VIEW PRINT window
         _activeImage = 0;
         _currScreenImage = null;
         _dataLabelMap = {};
@@ -413,13 +418,22 @@ var QB = new function() {
     this.vfsCwd = function() { return GX.vfsCwd(); }
 
     this.downloadFile = async function(data, defaultName, types) {
+        // qb64-ide: a sandboxed or cross-origin frame (the embedded player) may not show the
+        // save picker (SecurityError); then fall back to a download link, as without one.
+        let picked = false;
         if (window.showSaveFilePicker) {
-            const handle = await showSaveFilePicker({ suggestedName: defaultName, types: types });
-            const writable = await handle.createWritable();
-            await writable.write(data);
-            writable.close();
+            try {
+                const handle = await showSaveFilePicker({ suggestedName: defaultName, types: types });
+                const writable = await handle.createWritable();
+                await writable.write(data);
+                writable.close();
+                picked = true;
+            }
+            catch (e) {
+                if (!e || e.name != "SecurityError") { throw e; } // cancelled, or a real failure
+            }
         }
-        else {
+        if (!picked) {
             const link = document.createElement("a");
             link.href = URL.createObjectURL(data);
             link.download = defaultName;
@@ -579,8 +593,21 @@ var QB = new function() {
         });
     }
 
+    // qb64-ide: COMMAND$ and _COMMANDCOUNT come from QB.setCommand (qbjs/runner.js sets them
+    // for each run; the embedded player passes its args). COMMAND$ is the whole argument text,
+    // COMMAND$(n) the nth argument (quotes group words: a "b c" is two arguments), COMMAND$(0)
+    // the program, as in QB64. Upstream always returned "" and 0.
+    var _command = "", _commandArgs = [], _commandName = "";
+    this.setCommand = function(args, name) {
+        _command = args == undefined ? "" : String(args);
+        _commandName = name == undefined ? "" : String(name);
+        _commandArgs = [];
+        var re = /"([^"]*)"|(\S+)/g, m;
+        while ((m = re.exec(_command)) !== null) { _commandArgs.push(m[1] !== undefined ? m[1] : m[2]); }
+    };
+
     this.func__CommandCount = function() {
-        return 0;
+        return _commandArgs.length;
     };
 
     this.func__ControlChr = function() {
@@ -697,9 +724,38 @@ var QB = new function() {
         // The canvas handles this for us, this method is included for compatibility
     };
 
-    this.sub__Echo = function(msg) {
+    // qb64-ide: _ECHO and QB64-PE's _LOGTRACE, _LOGINFO, _LOGWARN and _LOGERROR write to the
+    // JavaScript console as before, and also to the handler the IDE sets (its Messages tab),
+    // with the source line and file ("" for the program, else the $INCLUDE name).
+    var _messageHandler = null;
+    this.setMessageHandler = function(fn) { _messageHandler = fn; };
+    function _sendMessage(kind, msg, line, file) {
+        if (_messageHandler) { _messageHandler(kind, String(msg), line || 0, file || ""); }
+    }
+    this.sub__Echo = function(msg, line, file) {
         _assertParam(msg);
-        console.log(msg); 
+        console.log(msg);
+        _sendMessage("echo", msg, line, file);
+    };
+    this.sub__LogTrace = function(msg, line, file) {
+        _assertParam(msg);
+        console.debug(msg);
+        _sendMessage("trace", msg, line, file);
+    };
+    this.sub__LogInfo = function(msg, line, file) {
+        _assertParam(msg);
+        console.info(msg);
+        _sendMessage("info", msg, line, file);
+    };
+    this.sub__LogWarn = function(msg, line, file) {
+        _assertParam(msg);
+        console.warn(msg);
+        _sendMessage("logwarn", msg, line, file);
+    };
+    this.sub__LogError = function(msg, line, file) {
+        _assertParam(msg);
+        console.error(msg);
+        _sendMessage("logerror", msg, line, file);
     };
 
     this.func__EnvironCount = function() {
@@ -728,6 +784,7 @@ var QB = new function() {
         _locX = 0;
         _lastTextX = 0;
         _locY = 0;
+        _viewTop = 0; _viewBottom = -1; // qb64-ide
         _initScreenText();
     };
 
@@ -871,6 +928,60 @@ var QB = new function() {
         while (Date.now() - _lastLimitTime < frameMillis) {
                 await GX.sleep(0);
         }
+        _lastLimitTime = new Date();
+    };
+
+    // qb64-ide: the debugger. A debug build (compile(src, true)) starts each source line with
+    //   if (QB.dbgHit(line, file)) { await QB.dbgPause(line, file, evalFn); }
+    // where file is "" for the program and the $INCLUDE name for an include file. dbgHit is
+    // called for every line, so it only looks up the line in the breakpoints. dbgPause waits
+    // until the IDE calls dbgResume("continue" | "step" | "stop"). Nothing stops while the
+    // debugger is off (dbgStart(null)), so a debug build then runs like a normal one.
+    var _dbg = null; // { bps: Map line -> Set of files, stopNext, resume, onPause }
+    this.dbgStart = function(onPause) {
+        _dbg = onPause ? { bps: new Map(), stopNext: false, resume: null, onPause: onPause } : null;
+    };
+    this.dbgSetBreakpoints = function(list) { // [{ line, file }]
+        if (!_dbg) { return; }
+        _dbg.bps = new Map();
+        for (var i = 0; i < list.length; i++) {
+            var b = list[i];
+            if (!_dbg.bps.has(b.line)) { _dbg.bps.set(b.line, new Set()); }
+            _dbg.bps.get(b.line).add(b.file);
+        }
+    };
+    this.dbgStepNext = function() { if (_dbg) { _dbg.stopNext = true; } }; // Pause, or Step before it starts
+    this.dbgPaused = function() { return !!(_dbg && _dbg.resume); };
+    this.dbgResume = function(action) {
+        if (!_dbg || !_dbg.resume) { return; }
+        var r = _dbg.resume;
+        _dbg.resume = null;
+        r(action);
+    };
+    this.dbgHit = function(line, file) {
+        if (!_dbg) { return false; }
+        if (_dbg.stopNext || _haltedFlag) { return true; }
+        var files = _dbg.bps.get(line);
+        return !!(files && files.has(file));
+    };
+    // The variables of each scope ("" is the main program, else a SUB or FUNCTION's JS name)
+    // and a function that reads the main program's variables: for the IDE's Watch pane.
+    var _dbgInfo = { scopes: {}, main: null };
+    this.dbgScopes = function(scopes) { _dbgInfo = { scopes: scopes, main: null }; };
+    this.dbgMain = function(evalFn) { _dbgInfo.main = evalFn; };
+    this.dbgInfo = function() { return _dbgInfo; };
+    this.dbgTypeMap = function() { return _typeMap; };
+    this.dbgPause = async function(line, file, evalFn, scope) {
+        if (_haltedFlag) { throw { _qbStop: true }; }
+        if (!_dbg) { return; }
+        _dbg.stopNext = false;
+        _flushAllScreenCache();
+        var action = await new Promise(function(resolve) {
+            _dbg.resume = resolve;
+            _dbg.onPause({ line: line, file: file, evalFn: evalFn, scope: scope || "" });
+        });
+        if (action == "stop" || _haltedFlag) { throw { _qbStop: true }; }
+        if (action == "step") { _dbg.stopNext = true; }
         _lastLimitTime = new Date();
     };
 
@@ -1507,13 +1618,19 @@ var QB = new function() {
         return Math.tanh(x);
     };
 
+    // qb64-ide: with a title handler (the embedded player's), _TITLE goes to it instead of
+    // renaming the page; without one (the IDE), it sets document.title as before.
+    var _titleHandler = null, _title = "";
+    this.setTitleHandler = function(fn) { _titleHandler = fn || null; _title = ""; };
+
     this.func__Title = function() {
-        return document.title;
+        return _titleHandler ? _title : document.title;
     };
 
     this.sub__Title = function(title) {
         _assertParam(title);
-        document.title = title;
+        if (_titleHandler) { _title = String(title); _titleHandler(_title); }
+        else { document.title = title; }
     };
 
     this.func__Trim = function(value) {
@@ -1608,10 +1725,7 @@ var QB = new function() {
             }
             return;
         }
-        if (!_fileHandles[fh]) {
-            throw new Error("Invalid file handle");
-        }
-
+        // qb64-ide: closing a file number that is not open is not an error in QBasic/QB64
         delete _fileHandles[fh];
     };
 
@@ -1625,14 +1739,32 @@ var QB = new function() {
         
         ctx = _images[_activeImage].ctx;
         _flushScreenCache(_images[_activeImage]);
-        ctx.clearRect(0, 0, _width(), _height());
-        ctx.fillStyle = color.rgba();
-        ctx.fillRect(0, 0, _width(), _height());
+        // qb64-ide: with a VIEW PRINT window, CLS and CLS 2 clear the window; CLS 0 (and 1) the whole screen
+        if (_viewBottom >= 0 && method != 0 && method != 1) {
+            var fh = QB.func__FontHeight(), top = _viewTopRow(), bot = _viewBot();
+            ctx.clearRect(0, top * fh, _width(), (bot - top + 1) * fh);
+            ctx.fillStyle = color.rgba();
+            ctx.fillRect(0, top * fh, _width(), (bot - top + 1) * fh);
+            _clearScreenText(top, bot);
+            if (method == undefined && bot < _textRows() - 1) {
+                // CLS with no argument also clears the bottom row (as QB64 does); CLS 2 leaves it
+                var last = _textRows() - 1;
+                ctx.clearRect(0, last * fh, _width(), fh);
+                ctx.fillRect(0, last * fh, _width(), fh);
+                _clearScreenText(last, last);
+            }
+        }
+        else {
+            ctx.clearRect(0, 0, _width(), _height());
+            ctx.fillStyle = color.rgba();
+            ctx.fillRect(0, 0, _width(), _height());
+            _clearScreenText(0, _screenText.length - 1);
+        }
 
-        // reset the text position
+        // reset the text position (the top of the VIEW PRINT window)
         _locX = 0;
         _lastTextX = 0;
-        _locY = 0;
+        _locY = _viewTopRow();
     };
 
     function _color(c) {
@@ -1661,8 +1793,11 @@ var QB = new function() {
         }
     };
 
-    this.func_Command = function() {
-        return "";
+    this.func_Command = function(n) {
+        if (n == undefined) { return _command; }
+        n = Math.floor(_assertNumber(n));
+        if (n == 0) { return _commandName; }
+        return (n > 0 && n <= _commandArgs.length) ? _commandArgs[n - 1] : "";
     };
     
     this.func_Cos = function(value) {
@@ -2016,8 +2151,133 @@ var QB = new function() {
     };
 
     this.sub_Error = function(errorNumber) {
-        errorNumber = _assertNumber(errorNumber);
-        throw new Error("Unhandled Error #" + errorNumber);
+        errorNumber = Math.floor(_assertNumber(errorNumber));
+        // qb64-ide: the error carries its number, for ERR in an ON ERROR handler
+        var msg = _errorMessages[errorNumber] || ("Unhandled Error #" + errorNumber);
+        throw Object.assign(new Error(msg), { _qbErr: errorNumber });
+    };
+
+    // qb64-ide: ON ERROR GOTO support. The compiler turns each error handler into a function
+    // that returns 1 for RESUME, 2 for RESUME NEXT and -1 if it runs off its end, and
+    // wraps each statement so that an error calls handleError. As in QB64, a handler that
+    // ends without RESUME ends the program, and ON ERROR GOTO 0 inside a handler only turns
+    // error handling off.
+    var _errorMessages = {
+        1: "NEXT without FOR", 2: "Syntax error", 3: "RETURN without GOSUB", 4: "Out of DATA",
+        5: "Illegal function call", 6: "Overflow", 7: "Out of memory", 8: "Label not defined",
+        9: "Subscript out of range", 10: "Duplicate definition", 11: "Division by zero",
+        12: "Illegal in direct mode", 13: "Type mismatch", 14: "Out of string space",
+        16: "String formula too complex", 17: "Cannot continue", 18: "Function not defined",
+        19: "No RESUME", 20: "RESUME without error", 24: "Device timeout", 25: "Device fault",
+        26: "FOR without NEXT", 27: "Out of paper", 29: "WHILE without WEND", 30: "WEND without WHILE",
+        33: "Duplicate label", 35: "Subprogram not defined", 37: "Argument-count mismatch",
+        38: "Array not defined", 40: "Variable required", 50: "FIELD overflow", 51: "Internal error",
+        52: "Bad file name or number", 53: "File not found", 54: "Bad file mode", 55: "File already open",
+        56: "FIELD statement active", 57: "Device I/O error", 58: "File already exists",
+        59: "Bad record length", 61: "Disk full", 62: "Input past end of file", 63: "Bad record number",
+        64: "Bad file name", 67: "Too many files", 68: "Device unavailable",
+        69: "Communication-buffer overflow", 70: "Permission denied", 71: "Disk not ready",
+        72: "Disk-media error", 73: "Feature unavailable", 74: "Rename across disks",
+        75: "Path/File access error", 76: "Path not found", 258: "Invalid handle"
+    };
+
+    // runtime error messages (from qb.js, vfs.js and gx.js) and their QBasic error numbers
+    var _errorCodes = [
+        ["Invalid file handle", 52], ["Bad file mode", 54], ["File not found", 53],
+        ["Path not found", 76], ["Path is not a file", 75], ["Bad record number", 63],
+        ["Bad record length", 59], ["Variable-length strings cannot", 59],
+        ["Input past end of file", 62], ["Out of DATA", 4], ["Invalid image ID", 258],
+        ["Number required", 13], ["Invalid variable type", 13], ["Type mismatch", 13],
+        ["Subscript out of range", 9], ["Division by zero", 11], ["Overflow", 6]
+    ];
+
+    var _errHandlers, _errHandler, _err, _errLine, _inErrHandler, _resumeLabel;
+
+    function _resetErrorState() {
+        _errHandlers = {};
+        _errHandler = null;
+        _err = 0;
+        _errLine = 0;
+        _inErrHandler = false;
+    }
+    _resetErrorState();
+
+    function _errorNumber(e) {
+        if (e && e._qbErr) { return e._qbErr; }
+        var msg = (e && e.message) ? String(e.message) : String(e);
+        for (var i = 0; i < _errorCodes.length; i++) {
+            if (msg.indexOf(_errorCodes[i][0]) == 0) { return _errorCodes[i][1]; }
+        }
+        return 5; // Illegal function call
+    }
+
+    this.defineErrorHandler = function(name, fn) {
+        _errHandlers[name] = fn;
+    };
+
+    this.setErrorHandler = function(name) {
+        _errHandler = (name == null) ? null : _errHandlers[name];
+    };
+
+    // canJump is true in the main program when it is compiled with GOTO support: it then
+    // gets 3 for RESUME label and jumps to QB.resumeLabel(). Anywhere else, RESUME label
+    // throws a signal that leaves the SUB or FUNCTION and is caught in the main program.
+    this.handleError = async function(e, line, canJump) {
+        if (e && (e._qbRun || e._qbStop)) { throw e; } // RUN is not an error, nor stopping in the debugger
+        if (e && e._qbResumeTo) {
+            if (canJump) { _resumeLabel = e._qbResumeTo; return 3; }
+            throw e;
+        }
+        if (_haltedFlag) { return 0; }
+        if (!_errHandler || _inErrHandler || (e && e._qbFatal)) { throw e; }
+        _err = _errorNumber(e);
+        _errLine = line;
+        _inErrHandler = true;
+        var result;
+        try {
+            result = await _errHandler();
+        }
+        catch (err) {
+            // an error inside the handler is not handled again
+            if (err && typeof err == "object") { err._qbFatal = true; }
+            throw err;
+        }
+        finally {
+            _inErrHandler = false;
+        }
+        if (_haltedFlag) { return 0; }
+        if (result == 1 || result == 2) {
+            _err = 0;
+            return result;
+        }
+        if (typeof result == "string") { // RESUME label
+            _err = 0;
+            if (canJump) { _resumeLabel = result; return 3; }
+            throw Object.assign(new Error("RESUME " + result + " could not reach the main program"), { _qbResumeTo: result });
+        }
+        QB.halt(); // the handler ran off its end
+        return 0;
+    };
+
+    this.resumeLabel = function() {
+        return _resumeLabel;
+    };
+
+    this.func_Err = function() {
+        return _err;
+    };
+
+    this.func_Erl = function() {
+        return 0; // QBJS has no line numbers
+    };
+
+    this.func__ErrorLine = function() {
+        return _errLine;
+    };
+
+    this.func__ErrorMessage = function(errorNumber) {
+        errorNumber = (errorNumber == undefined) ? _err : Math.floor(_assertNumber(errorNumber));
+        return _errorMessages[errorNumber] || "Unprintable error";
     };
 
     this.func_Exp = function(value) {
@@ -2046,6 +2306,59 @@ var QB = new function() {
         return Math.floor(_height() / QB.func__FontHeight());
     }
 
+    // qb64-ide: VIEW PRINT [top TO bottom]. PRINT and INPUT scroll only the rows of the window,
+    // CLS clears only the window, and LOCATE must stay inside it. As in QBasic and QB64, the
+    // default window leaves out the bottom row (row 25 in SCREEN 0); VIEW PRINT with no rows,
+    // or VIEW PRINT 1 TO 25, makes the whole screen scroll.
+    function _viewBot() {
+        var last = _textRows() - 1;
+        if (_viewBottom == -1) { return last > 0 ? last - 1 : last; }
+        return (_viewBottom >= 0 && _viewBottom < last) ? _viewBottom : last;
+    }
+
+    function _viewTopRow() {
+        return Math.min(_viewTop, _viewBot());
+    }
+
+    // move the cursor to the next line, scrolling the window at its bottom row. Below the window
+    // (on row 25, say) the cursor moves down; on the last row the window scrolls and the cursor
+    // goes back to the bottom of the window, as in QB64.
+    async function _newLine() {
+        var bot = _viewBot();
+        if (_locY < bot) {
+            _locY++;
+        }
+        else if (_locY == bot) {
+            await _printScroll();
+        }
+        else if (_locY < _textRows() - 1) {
+            _locY++;
+        }
+        else {
+            await _printScroll();
+            _locY = bot;
+        }
+    }
+
+    this.sub_ViewPrint = function(top, bottom) {
+        if (top == undefined) {
+            _viewTop = 0;
+            _viewBottom = -2; // the whole screen
+        }
+        else {
+            top = Math.floor(_assertNumber(top));
+            bottom = Math.floor(_assertNumber(bottom));
+            if (top < 1 || bottom > _textRows() || top > bottom) {
+                QB.sub_Error(5); // Illegal function call
+            }
+            _viewTop = top - 1;
+            _viewBottom = bottom - 1;
+        }
+        _locY = _viewTopRow();
+        _locX = 0;
+        _lastTextX = 0;
+    };
+
     this.func_Hex = function(n) {
         n = _assertNumber(n);
         return Math.round(n).toString(16).toUpperCase();
@@ -2056,6 +2369,7 @@ var QB = new function() {
             throw new Error("Invalid file handle");
         }
 
+        if (_fileHandles[fh].mode == QB.RANDOM) { return _fileHandles[fh].eof ? -1 : 0; }
         return (_fileHandles[fh].offset >= _fileHandles[fh].file.data.byteLength) ? -1 : 0;
     };
 
@@ -2112,7 +2426,7 @@ var QB = new function() {
 
         if (!preventNewline && _locY > _textRows()-1) {
             await _printScroll();
-            _locY = _textRows()-1;
+            _locY = _viewBot();
         }
 
         if (!_inputTimeout) {
@@ -2207,12 +2521,7 @@ var QB = new function() {
         if (!preventNewline) {
             _locX = 0;
             _lastTextX = 0;
-            if (_locY < _textRows()-1) {
-                _locY = _locY + 1;
-            }
-            else {
-                await _printScroll();
-            }
+            await _newLine(); // qb64-ide: VIEW PRINT
         }
 
         if (values.length < 2) {
@@ -2226,17 +2535,91 @@ var QB = new function() {
         }
     }
 
-    this.sub_InputFromFile = async function(fh, returnValues) {
+    // qb64-ide: reads one INPUT # value from the file position, as QBasic does. Values may
+    // continue on the next line, and the next INPUT # goes on from where this one stopped.
+    // A number ends at a space, comma or line end; text that is not a number reads as 0.
+    // A string ends at a comma or line end (spaces around it are removed), unless it is
+    // quoted. A comma or line end after the value is used up, so a blank line is an empty
+    // value ("" or 0).
+    function _inputFileValue(fh, numeric) {
+        var data = new Uint8Array(fh.file.data);
+        var len = data.length;
+        var p = fh.offset;
+        var SP = 32, CR = 13, LF = 10, COMMA = 44, QUOTE = 34;
+        if (p >= len) {
+            throw new Error("Input past end of file");
+        }
+        function endOfLine() {
+            if (p < len && data[p] == CR) { p++; }
+            if (p < len && data[p] == LF) { p++; }
+        }
+        while (p < len && data[p] == SP) { p++; }
+        var text = "";
+        if (!numeric && p < len && data[p] == QUOTE) {
+            p++;
+            while (p < len && data[p] != QUOTE) { text += String.fromCharCode(data[p++]); }
+            if (p < len) { p++; }
+            while (p < len && data[p] != COMMA && data[p] != CR && data[p] != LF) { p++; }
+            if (p < len && data[p] == COMMA) { p++; } else { endOfLine(); }
+        }
+        else {
+            while (p < len && data[p] != COMMA && data[p] != CR && data[p] != LF && !(numeric && data[p] == SP)) {
+                text += String.fromCharCode(data[p++]);
+            }
+            if (numeric) {
+                while (p < len && data[p] == SP) { p++; }
+            }
+            else {
+                text = text.replace(/\s+$/, "");
+            }
+            if (p < len && data[p] == COMMA) { p++; }
+            else if (p < len && (data[p] == CR || data[p] == LF)) { endOfLine(); }
+        }
+        fh.offset = p;
+        return numeric ? _inputNumber(text) : text;
+    }
+
+    // the number at the start of an INPUT # value, or 0
+    function _inputNumber(text) {
+        var t = text.trim();
+        var m = t.match(/^&([HOB])([0-9A-F]+)/i);
+        if (m) {
+            var r = parseInt(m[2], { H: 16, O: 8, B: 2 }[m[1].toUpperCase()]);
+            return isNaN(r) ? 0 : r;
+        }
+        m = t.match(/^[-+]?(\d+\.?\d*|\.\d+)([EeDd][-+]?\d+)?/);
+        return m ? Number(m[0].replace(/[dD]/, "E")) : 0;
+    }
+
+    // qb64-ide: reads a line and moves past its line ending. Upstream added text.length + 1,
+    // which stopped on the LF of a CR+LF line (PRINT # writes CR+LF), so the next read
+    // returned an empty line.
+    function _readFileLine(fh) {
+        var text = GX.vfs().readLine(fh.file, fh.offset);
+        var view = new Uint8Array(fh.file.data);
+        var end = fh.offset;
+        while (end < view.length && view[end] != 10) { end++; }
+        fh.offset = Math.min(end + 1, view.length);
+        return text;
+    }
+
+    this.sub_InputFromFile = async function(fh, returnValues, kinds) {
         if (!_fileHandles[fh]) {
             throw new Error("Invalid file handle");
         }
         if (_fileHandles[fh].mode != QB.INPUT) {
             throw new Error("Bad file mode");
         }
+        // qb64-ide: QBasic INPUT # (kinds says which values are numbers: I, N; S, U = text)
+        if (kinds != undefined) {
+            for (var ki = 0; ki < returnValues.length; ki++) {
+                returnValues[ki] = _inputFileValue(_fileHandles[fh], kinds[ki] == "I" || kinds[ki] == "N");
+            }
+            return;
+        }
 
         fh = _fileHandles[fh];
-        var text = GX.vfs().readLine(fh.file, fh.offset);
-        fh.offset += text.length + 1;
+        var text = _readFileLine(fh);
         var values = text.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || [];
         for (var i=0; i < returnValues.length; i++) {
             if (i < values.length) {
@@ -2304,6 +2687,7 @@ var QB = new function() {
             throw new Error("Invalid file handle");
         }
 
+        if (_fileHandles[fh].mode == QB.RANDOM) { return _fileHandles[fh].record; }
         return _fileHandles[fh].offset;
     };
 
@@ -2560,13 +2944,17 @@ var QB = new function() {
         }
 
         fh = _fileHandles[fh];
-        var text = GX.vfs().readLine(fh.file, fh.offset);
-        fh.offset += text.length + 1;
+        var text = _readFileLine(fh);
         returnValues[0] = text;
     };
 
     this.sub_Locate = function(row, col) {
         // TODO: implement cursor positioning/display parameters
+        if (row != undefined && _viewBottom >= 0) {
+            // qb64-ide: with a VIEW PRINT window the row must be inside it (QB64 also allows the row below it)
+            var r = parseInt(_assertNumber(row));
+            if (r < _viewTopRow() + 1 || r > _viewBot() + 2) { QB.sub_Error(5); }
+        }
         if (row == undefined) { row = _locY + 1; } else { row = _assertNumber(row); row = parseInt(row); }
         if (col == undefined) { col = _locX + 1; } else { col = _assertNumber(col); col = parseInt(col); }
         if (row && row > 0 && row <= _textRows()) {
@@ -2618,11 +3006,27 @@ var QB = new function() {
         _assertParam(path);
         var vfs = GX.vfs();
         var vfsCwd = GX.vfsCwd();
-        var parent = vfs.getParentPath(path);
         var filename = vfs.getFileName(path);
-        var parentNode = vfs.getNode(parent, vfsCwd);
-        if (!parentNode) { parentNode = vfsCwd; }
+        var parentNode = _parentDirectory(vfs, path, vfsCwd); // qb64-ide
         vfs.createDirectory(filename, parentNode);
+    }
+
+    // qb64-ide: the folder that a file or folder path is in, relative to the current folder
+    // (cwd) unless the path starts at the root. Throws "Path not found" if it doesn't exist.
+    function _parentDirectory(vfs, path, cwd) {
+        var parts = vfs.tokenizePath(String(path));
+        var node;
+        if (parts.length < 2) {
+            node = parts.isFullpath ? vfs.rootDirectory() : cwd;
+        }
+        else {
+            var p = parts.slice(0, -1).join("/");
+            node = vfs.getNode(parts.isFullpath ? "/" + p : p, cwd);
+        }
+        if (!node || node.type == vfs.FILE) {
+            throw new Error("Path not found");
+        }
+        return node;
     }
 
     this.func_MKI = function(num) {
@@ -2700,20 +3104,33 @@ var QB = new function() {
         return Math.round(n).toString(8).toUpperCase();
     };
 
-    this.sub_Open = async function(path, mode, handle) {
+    this.sub_Open = async function(path, mode, handle, recLen) {
         var vfs = GX.vfs();
         var vfsCwd = GX.vfsCwd();
-       if (mode == QB.OUTPUT || mode == QB.APPEND || mode == QB.BINARY) {
-            var parent = vfs.getParentPath(path);
+        // qb64-ide: RANDOM files open like BINARY ones (existing file, or a new empty one)
+        // and remember the record length, default 128 as in QBasic.
+        if (mode == QB.RANDOM) {
+            recLen = (recLen == undefined) ? 128 : Math.floor(_assertNumber(recLen));
+            if (!(recLen >= 1 && recLen <= 32767)) { throw new Error("Bad record length"); }
+        }
+       if (mode == QB.OUTPUT || mode == QB.APPEND || mode == QB.BINARY || mode == QB.RANDOM) {
+            // qb64-ide: the folder is found relative to the current folder, and a missing
+            // folder is "Path not found" (upstream looked from the root, and used the current
+            // folder if the path was not found)
             var filename = vfs.getFileName(path);
-            var parentNode = vfs.getNode(parent, vfsCwd);
-            if (!parentNode) { parentNode = vfsCwd; }
+            var parentNode = _parentDirectory(vfs, path, vfsCwd);
             var file = null;
-            if (mode == QB.APPEND || mode == QB.BINARY) {
+            if (mode == QB.APPEND || mode == QB.BINARY || mode == QB.RANDOM) {
                 file = vfs.getNode(path, vfsCwd);
             }
+            else {
+                // qb64-ide: OUTPUT empties an existing file, also one whose name differs in
+                // case (DOS names ignore case), instead of adding a second file
+                file = vfs.findChild(parentNode, filename);
+                if (file && file.type == vfs.FILE) { file.data = new ArrayBuffer(0); }
+            }
             if (!file) {
-                if (mode == QB.APPEND || mode == QB.BINARY) {
+                if (mode == QB.APPEND || mode == QB.BINARY || mode == QB.RANDOM) {
                     file = await _downloadFile(path);
                 }
                 if (!file) {
@@ -2725,6 +3142,11 @@ var QB = new function() {
                 throw new Error("Path is not a file.");
             }
             _fileHandles[handle] = { file: file, mode: mode, offset: 0 };
+            if (mode == QB.RANDOM) {
+                _fileHandles[handle].recLen = recLen;
+                _fileHandles[handle].record = 0;   // last record read or written (LOC)
+                _fileHandles[handle].eof = false;  // last GET could not read a whole record
+            }
         }
         else if (mode == QB.INPUT) {
             var file = vfs.getNode(path, vfsCwd);
@@ -2934,6 +3356,27 @@ var QB = new function() {
         _strokeDrawColor = _color(color);
     };
 
+    // qb64-ide: SPC(n) and TAB(n) in PRINT. The compiler passes these markers, which
+    // QB.sub_Print and QB.sub_PrintToFile turn into spaces (_printSpacing).
+    this.printSpc = function(n) { return { _qbPrint: "SPC", n: _assertNumber(n) }; };
+    this.printTab = function(n) { return { _qbPrint: "TAB", n: _assertNumber(n) }; };
+
+    // The text for a SPC/TAB marker at 0-based column col on a line of the given width
+    // (0 = no limit). TAB to a column the cursor has passed starts a new line ("\n").
+    function _printSpacing(marker, col, width) {
+        var n = Math.floor(marker.n);
+        if (marker._qbPrint == "SPC") {
+            if (n < 0) { n = 0; }
+            if (width > 0) { n = n % width; }
+            return " ".repeat(n);
+        }
+        if (n < 1) { n = 1; }
+        if (width > 0 && n > width) { n = ((n - 1) % width) + 1; }
+        var target = n - 1;
+        if (col > target) { return "\n" + " ".repeat(target); }
+        return " ".repeat(target - col);
+    }
+
     this.sub_PrintToFile = function(fh, args) {
         if (!_fileHandles[fh]) {
             throw new Error("Invalid file handle");
@@ -2941,9 +3384,12 @@ var QB = new function() {
         if (_fileHandles[fh].mode != QB.OUTPUT && _fileHandles[fh].mode != QB.APPEND) {
             throw new Error("Bad file mode");
         }
-        var locX = 0;
-        var file = _fileHandles[fh].file;
-        if (!file) { 
+        // qb64-ide: the column is kept per file, so TAB and comma zones count from the
+        // start of the line, also after PRINT #n, ...; (upstream counted from the last item)
+        var handle = _fileHandles[fh];
+        var locX = handle.col || 0;
+        var file = handle.file;
+        if (!file) {
             throw new Error("Invalid file handle");
         }
 
@@ -2959,8 +3405,8 @@ var QB = new function() {
                 // ignore as we will just concatenate the next arg
             }
             else if (args[ai] == QB.COLUMN_ADVANCE) {
-                // advance to the next column offset
-                var chars = 14 - locX % 13;
+                // advance to the next 14-character print zone
+                var chars = 14 - locX % 14;
                 var padStr = "";
                 padStr = padStr.padStart(chars, " ");
                 GX.vfs().writeText(file, padStr);
@@ -2968,21 +3414,28 @@ var QB = new function() {
             }
             else {
                 var str = args[ai];
+                if (str && str._qbPrint) {
+                    str = _printSpacing(str, locX, 0).replace("\n", "\r\n");
+                }
                 // non-negative numbers are prefixed with a space
-                if (typeof str != "string" && !isNaN(str)) {
+                else if (typeof str != "string" && !isNaN(str)) {
                     if (str >= 0) {
                         str = " " + str;
                     }
                     str = str + " "; //a space is added to the end numbers when printing
                 }
-                locX = str.length;
+                str = String(str);
+                var nl = str.lastIndexOf("\n");
+                locX = (nl >= 0) ? str.length - nl - 1 : locX + str.length;
                 GX.vfs().writeText(file, str);
             }
         }
 
         if (!preventNewline) {
             GX.vfs().writeText(file, "\r\n");
+            locX = 0;
         }
+        handle.col = locX;
     };
 
     this.sub_Print = async function(args) {
@@ -3010,8 +3463,12 @@ var QB = new function() {
             }
             else {
                 var str = args[ai];
+                if (str && str._qbPrint) {
+                    // qb64-ide: SPC(n) / TAB(n)
+                    str = _printSpacing(str, _locX, _textColumns());
+                }
                 // non-negative numbers are prefixed with a space
-                if (typeof str != "string" && !isNaN(str)) {
+                else if (typeof str != "string" && !isNaN(str)) {
                     if (str >= 0) {
                         str = " " + str;
                     }
@@ -3028,15 +3485,10 @@ var QB = new function() {
                         var subline = sublines[j];
 
                         if (j > 0) {
-                            if (_locY < _textRows()-2) {
-                                _locY++;
-                                _locX = 0;
-                                x = 0;
-                            }
-                            else {
-                                _locY--;
-                                await _printScroll();
-                            }
+                            // qb64-ide: wrap to the next line, scrolling the VIEW PRINT window at its bottom
+                            await _newLine();
+                            _locX = 0;
+                            x = 0;
                         }
                         var y =  _locY * QB.func__FontHeight();
 
@@ -3057,14 +3509,9 @@ var QB = new function() {
                     }
 
                     if (i < lines.length-1) {
-                        if (_locY < _textRows()-1) {
-                            _locY++;
-                            _locX = 0;
-                            x = 0;
-                        }
-                        else {
-                            await _printScroll();
-                        }
+                        await _newLine(); // qb64-ide: VIEW PRINT
+                        _locX = 0;
+                        x = 0;
                     }
                 }
             }
@@ -3075,12 +3522,7 @@ var QB = new function() {
         if (!preventNewline) {
             _locX = 0;
             _lastTextX = 0;
-            if (_locY < _textRows()-1) {
-                _locY = _locY + 1;
-            }
-            else {
-                await _printScroll();
-            }
+            await _newLine(); // qb64-ide: VIEW PRINT
         }
     };
 
@@ -3294,6 +3736,17 @@ var QB = new function() {
 
     async function _printScroll() {
         var ctx = _images[_activeImage].ctx;
+        if (_viewTopRow() > 0 || _viewBot() < _textRows() - 1) {
+            // qb64-ide: scroll only the rows of the VIEW PRINT window
+            var fh = QB.func__FontHeight(), w = ctx.canvas.width, top = _viewTopRow(), bot = _viewBot();
+            _flushScreenCache(_images[_activeImage]);
+            if (bot > top) {
+                ctx.putImageData(ctx.getImageData(0, (top + 1) * fh, w, (bot - top) * fh), 0, top * fh);
+            }
+            ctx.clearRect(0, bot * fh, w, fh);
+            _scrollScreenText(top, bot);
+            return;
+        }
         ctx.globalCompositeOperation = "copy";
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(ctx.canvas, 0, -QB.func__FontHeight(), ctx.canvas.width, ctx.canvas.height);
@@ -3363,14 +3816,91 @@ var QB = new function() {
         }
     }
 
-    this.sub_Get = function(fhi, position, type, valueObj) {
+    // qb64-ide: GET/PUT rewritten to support RANDOM files (record numbers, fixed record length),
+    // fixed-length strings (STRING * n) and 64-bit integers. BINARY behaviour is unchanged.
+    var _typeSizes = {
+        "_BYTE": 1, "_UNSIGNED _BYTE": 1, "INTEGER": 2, "_UNSIGNED INTEGER": 2,
+        "LONG": 4, "_UNSIGNED LONG": 4, "SINGLE": 4, "DOUBLE": 8,
+        "_INTEGER64": 8, "_UNSIGNED _INTEGER64": 8, "_UNSIGNED INTEGER64": 8
+    };
+
+    // Byte size of a value of the given type as stored by PUT. With strict, a variable-length
+    // STRING (which has no fixed size) is an error; otherwise it counts as 0 bytes (used by LEN).
+    function _typeSize(type, len, strict) {
+        if (type == "STRING") {
+            if (len) { return len; }
+            if (strict) { throw new Error("Variable-length strings cannot be used in RANDOM file records - declare them AS STRING * n"); }
+            return 0;
+        }
+        if (_typeSizes[type]) { return _typeSizes[type]; }
+        var tvars = _typeMap[type];
+        if (tvars == undefined) { throw new Error("Unsupported data type for operation: " + type); }
+        var size = 0;
+        for (var i=0; i < tvars.length; i++) {
+            size += _typeSize(tvars[i].type, tvars[i].len, strict);
+        }
+        return size;
+    }
+
+    // LEN() of a TYPE variable
+    this.typeSize = function(type) {
+        return _typeSize(type, undefined, false);
+    };
+
+    // qb64-ide: STRING * n values. Assigned values are padded with spaces or cut to n
+    // characters; new ones start as n CHR$(0) characters, as in QB64.
+    this.fixStr = function(value, len) {
+        return _fixString(value, Math.max(0, Math.floor(len)));
+    };
+
+    this.initFixStr = function(len) {
+        len = Math.floor(len);
+        return (len > 0) ? "\x00".repeat(len) : "";
+    };
+
+    // qb64-ide: copy of a TYPE value for assignment (r2 = r1), so the two records don't share
+    // one JS object. Nested TYPE fields are copied too; other objects (images, JS objects
+    // from QBJS libraries) are kept by reference.
+    this.copyRec = function(value) {
+        if (value == null || typeof value != "object" || Object.getPrototypeOf(value) != Object.prototype) {
+            return value;
+        }
+        var copy = {};
+        for (var key in value) {
+            if (Object.prototype.hasOwnProperty.call(value, key)) {
+                copy[key] = QB.copyRec(value[key]);
+            }
+        }
+        return copy;
+    };
+
+    function _fixString(value, len) {
+        var s = (value == undefined) ? "" : String(value);
+        return (s.length >= len) ? s.substring(0, len) : s + " ".repeat(len - s.length);
+    }
+
+    function _openForGetPut(fhi) {
         if (!_fileHandles[fhi]) {
             throw new Error("Invalid file handle");
         }
         var fh = _fileHandles[fhi];
-
         if (fh.mode != QB.BINARY && fh.mode != QB.RANDOM) {
             throw new Error("Bad file mode");
+        }
+        return fh;
+    }
+
+    function _recordNumber(fh, position) {
+        var rec = (position == undefined) ? fh.record + 1 : Math.floor(_assertNumber(position));
+        if (!(rec >= 1)) { throw new Error("Bad record number"); }
+        return rec;
+    }
+
+    this.sub_Get = function(fhi, position, type, valueObj, len) {
+        var fh = _openForGetPut(fhi);
+        if (fh.mode == QB.RANDOM) {
+            _getRecord(fh, position, type, valueObj, len);
+            return;
         }
 
         if (position == undefined) {
@@ -3396,13 +3926,13 @@ var QB = new function() {
                     ai.push(idx[i].i);
                 }
 
-                QB.arrayValue(value, ai).value = _readDataElement(fh, position, type);
+                QB.arrayValue(value, ai).value = _readDataElement(fh, position, type, len);
                 position = fh.offset;
 
                 // increment the indexes
                 var cidx = 0;
                 var incNext = true;
-                while (cidx < idx.length) { 
+                while (cidx < idx.length) {
                     if (incNext) {
                         idx[cidx].i++;
                         if (idx[cidx].i > idx[cidx].u) {
@@ -3424,13 +3954,48 @@ var QB = new function() {
         }
         else {
             if (type == "STRING") {
-                var bytestoread = String(value).length;
+                var bytestoread = len ? len : String(value).length;
             } else {
                 var bytestoread = 0;
             }
             valueObj.value = _readDataElement(fh, position, type, bytestoread);
         }
     };
+
+    function _getRecord(fh, position, type, valueObj, len) {
+        var recno = _recordNumber(fh, position);
+        if (valueObj.value && valueObj.value._dimensions) {
+            throw new Error("Arrays cannot be used with GET on RANDOM files");
+        }
+        var start = (recno - 1) * fh.recLen;
+        var size = fh.file.data.byteLength;
+        // the record, zero-filled past the end of the file
+        var buf = new Uint8Array(fh.recLen);
+        var pastEnd = (start >= size);
+        if (!pastEnd) {
+            buf.set(new Uint8Array(fh.file.data.slice(start, Math.min(start + fh.recLen, size))));
+        }
+        var tmp = { file: { data: buf.buffer }, mode: QB.BINARY, offset: 0 };
+
+        if (type == "STRING" && !len) {
+            // variable-length string: 2-byte length followed by the characters
+            var n = (new DataView(buf.buffer)).getInt16(0, true);
+            n = Math.max(0, Math.min(n, fh.recLen - 2));
+            valueObj.value = _readDataElement(tmp, 2, "STRING", n);
+        }
+        else {
+            var need = _typeSize(type, len, true);
+            if (need > fh.recLen) {
+                throw new Error("Bad record length (" + need + " bytes; LEN is " + fh.recLen + ")");
+            }
+            valueObj.value = _readDataElement(tmp, 0, type, len);
+        }
+        // As in QB64: reading past the end returns zeroed values, sets EOF, and leaves the
+        // record pointer on the previous record so the next sequential GET tries this one again.
+        fh.eof = pastEnd;
+        fh.record = pastEnd ? recno - 1 : recno;
+        fh.offset = fh.record * fh.recLen;
+    }
 
     function _readDataElement(fh, position, type, bytestoread) {
         var vfs = GX.vfs();
@@ -3440,12 +4005,12 @@ var QB = new function() {
             fh.offset = position + data.byteLength;
             return (new DataView(data)).getFloat32(0, true);
         }
-        else if (type == "DOUBLE") { 
+        else if (type == "DOUBLE") {
             data = vfs.readData(fh.file, position, 8);
             fh.offset = position + data.byteLength;
             return (new DataView(data)).getFloat64(0, true);
         }
-        else if (type == "_BYTE") { 
+        else if (type == "_BYTE") {
             data = vfs.readData(fh.file, position, 1);
             fh.offset = position + data.byteLength;
             return (new DataView(data)).getInt8(0, true);
@@ -3455,7 +4020,7 @@ var QB = new function() {
             fh.offset = position + data.byteLength;
             return (new DataView(data)).getUint8(0, true);
         }
-        else if (type == "INTEGER") { 
+        else if (type == "INTEGER") {
             data = vfs.readData(fh.file, position, 2);
             fh.offset = position + data.byteLength;
             return (new DataView(data)).getInt16(0, true);
@@ -3475,6 +4040,16 @@ var QB = new function() {
             fh.offset = position + data.byteLength;
             return (new DataView(data)).getUint32(0, true);
         }
+        else if (type == "_INTEGER64") {
+            data = vfs.readData(fh.file, position, 8);
+            fh.offset = position + data.byteLength;
+            return Number((new DataView(data)).getBigInt64(0, true));
+        }
+        else if (type == "_UNSIGNED _INTEGER64" || type == "_UNSIGNED INTEGER64") {
+            data = vfs.readData(fh.file, position, 8);
+            fh.offset = position + data.byteLength;
+            return Number((new DataView(data)).getBigUint64(0, true));
+        }
         else if (type == "STRING") {
             if (bytestoread > 0) {
                 data = vfs.readData(fh.file, position, bytestoread);
@@ -3487,9 +4062,7 @@ var QB = new function() {
             // mimicking QB64 error message here
             throw new Error("Variable/element cannot be BIT aligned on current line");
         }
-        else if (type == "_INTEGER64" || type == "_UNSIGNED _INTEGER64" ||
-                 type == "_OFFSET" || type == "_UNSIGNED _OFFSET" ||
-                 type == "_MEM") {
+        else if (type == "_OFFSET" || type == "_UNSIGNED _OFFSET" || type == "_MEM") {
             throw new Error("Unsupported data type for operation: " + type);
         }
         else {
@@ -3503,21 +4076,18 @@ var QB = new function() {
             for (var i=0; i < tvars.length; i++) {
                 var tname = tvars[i].name;
                 var ttype = tvars[i].type;
-                resObj[tname] = _readDataElement(fh, position, ttype);
+                resObj[tname] = _readDataElement(fh, position, ttype, tvars[i].len);
                 position = fh.offset;
             }
             return resObj;
         }
     }
 
-    this.sub_Put = function(fhi, position, type, value) {
-        if (!_fileHandles[fhi]) {
-            throw new Error("Invalid file handle");
-        }
-        var fh = _fileHandles[fhi];
-
-        if (fh.mode != QB.BINARY && fh.mode != QB.RANDOM) {
-            throw new Error("Bad file mode");
+    this.sub_Put = function(fhi, position, type, value, len) {
+        var fh = _openForGetPut(fhi);
+        if (fh.mode == QB.RANDOM) {
+            _putRecord(fh, position, type, value, len);
+            return;
         }
 
         if (position == undefined) {
@@ -3526,10 +4096,41 @@ var QB = new function() {
         else if (position > 0) {
             position--;
         }
+        _putValue(fh, position, type, value, len);
+    };
 
+    function _putRecord(fh, position, type, value, len) {
+        var recno = _recordNumber(fh, position);
+        if (value && value._dimensions) {
+            throw new Error("Arrays cannot be used with PUT on RANDOM files");
+        }
+        var tmp = { file: { data: new ArrayBuffer(0) }, mode: QB.BINARY, offset: 0 };
+        if (type == "STRING" && !len) {
+            // variable-length string: 2-byte length followed by the characters
+            var s = (value == undefined) ? "" : String(value);
+            _putValue(tmp, 0, "INTEGER", s.length);
+            _putValue(tmp, 2, "STRING", s);
+        }
+        else {
+            _typeSize(type, len, true); // reports variable-length strings inside a TYPE
+            _putValue(tmp, 0, type, value, len);
+        }
+        var bytes = tmp.file.data;
+        if (bytes.byteLength > fh.recLen) {
+            throw new Error("Bad record length (" + bytes.byteLength + " bytes; LEN is " + fh.recLen + ")");
+        }
+        // As in QB64, only the data is written: a short record is not padded, and bytes
+        // already in the rest of the record are left as they were.
+        GX.vfs().writeData(fh.file, bytes, (recno - 1) * fh.recLen);
+        fh.eof = false;
+        fh.record = recno;
+        fh.offset = recno * fh.recLen;
+    }
+
+    function _putValue(fh, position, type, value, len) {
         var vfs = GX.vfs();
 
-        if (value._dimensions) {
+        if (value && value._dimensions) {
             var idx = [];
             for (var di=0; di < value._dimensions.length; di++) {
                 var d = value._dimensions[di];
@@ -3543,13 +4144,13 @@ var QB = new function() {
                     ai.push(idx[i].i);
                 }
                 var v = QB.arrayValue(value, ai);
-                QB.sub_Put(fhi, position+1, type, v.value);
+                _putValue(fh, position, type, v.value, len);
                 position = fh.offset;
 
                 // increment the indexes
                 var cidx = 0;
                 var incNext = true;
-                while (cidx < idx.length) { 
+                while (cidx < idx.length) {
                     if (incNext) {
                         idx[cidx].i++;
                         if (idx[cidx].i > idx[cidx].u) {
@@ -3570,9 +4171,7 @@ var QB = new function() {
             return;
         }
 
-        var customType = false;
         var data = null;
-        var bytes = 0;
         if      (type == "SINGLE")            { data = new Float32Array([value]).buffer; }
         else if (type == "DOUBLE")            { data = new Float64Array([value]).buffer; }
         else if (type == "_BYTE")             { data = new Int8Array([value]).buffer; }
@@ -3581,39 +4180,76 @@ var QB = new function() {
         else if (type == "_UNSIGNED INTEGER") { data = new Uint16Array([value]).buffer; }
         else if (type == "LONG")              { data = new Int32Array([value]).buffer; }
         else if (type == "_UNSIGNED LONG")    { data = new Uint32Array([value]).buffer; }
-        else if (type == "STRING")            { data = vfs.textToData(value); }
+        else if (type == "_INTEGER64")        { data = new BigInt64Array([BigInt(Math.trunc(value || 0))]).buffer; }
+        else if (type == "_UNSIGNED _INTEGER64" || type == "_UNSIGNED INTEGER64") {
+            data = new BigUint64Array([BigInt.asUintN(64, BigInt(Math.trunc(value || 0)))]).buffer;
+        }
+        else if (type == "STRING")            { data = vfs.textToData(len ? _fixString(value, len) : value); }
         else if (type == "_BIT" || type == "_UNSIGNED _BIT") {
             // mimicking QB64 error message here
             throw new Error("Variable/element cannot be BIT aligned on current line");
         }
-        else if (type == "_INTEGER64" || type == "_UNSIGNED _INTEGER64" ||
-                 type == "_OFFSET" || type == "_UNSIGNED _OFFSET" ||
-                 type == "_MEM") {
+        else if (type == "_OFFSET" || type == "_UNSIGNED _OFFSET" || type == "_MEM") {
             throw new Error ("Unsupported data type for operation: " + type);
         }
         else {
             // Assume if we got here this is a custom type
-            customType = true;
             var tvars = _typeMap[type];
             if (tvars == undefined) {
                 throw new Error("Unknown type: " + type);
             }
             for (var i=0; i < tvars.length; i++) {
-                var tname = tvars[i].name;
-                var ttype = tvars[i].type;
-                QB.sub_Put(fhi, position + 1, ttype, value[tname]);
+                _putValue(fh, position, tvars[i].type, value[tvars[i].name], tvars[i].len);
                 position = fh.offset;
             }
+            return;
         }
 
-        if (!customType) {
-            vfs.writeData(fh.file, data, position);
-            fh.offset = position + data.byteLength;
+        vfs.writeData(fh.file, data, position);
+        fh.offset = position + data.byteLength;
+    }
+
+    // qb64-ide: READ converts a DATA item (text) to the type of its variable:
+    // S = string, I = integer, N = number, "" = a number if it looks like one
+    this.readValue = function(value, kind) {
+        if (value == undefined) { value = ""; }
+        if (typeof value == "number") { return (kind == "S") ? String(value) : (kind == "I") ? Math.round(value) : value; }
+        if (kind == "S") { return String(value); }
+        if (kind == "I") { return Math.round(QB.func_Val(String(value))); }
+        if (kind == "N") { return QB.func_Val(String(value)); }
+        var t = String(value).trim();
+        if (/^[-+]?(\d+\.?\d*|\.\d+)([ED][-+]?\d+)?[!#%&]*$/i.test(t) || /^&[HOB][0-9A-F]+$/i.test(t)) {
+            return QB.func_Val(t);
         }
+        return value;
+    };
+
+    // qb64-ide: RUN ["program"]. Closes all files and ends the program with a signal that
+    // the run loop catches (qbjs/runner.js QBRunner.run), which then compiles and starts the program named
+    // (or this one again). The name is relative to the current folder; without an extension,
+    // .BAS is added if there is no such file. RUN with a line number starts from the top.
+    this.sub_Run = function(name) {
+        var signal = { _qbRun: true, runPath: null };
+        if (name != undefined && typeof name != "number") {
+            var vfs = GX.vfs();
+            var cwd = GX.vfsCwd();
+            var node = vfs.getNode(String(name), cwd);
+            if ((!node || node.type != vfs.FILE) && vfs.getFileName(String(name)).indexOf(".") < 0) {
+                node = vfs.getNode(String(name) + ".BAS", cwd);
+            }
+            if (!node || node.type != vfs.FILE) {
+                throw new Error("File not found");
+            }
+            signal.runPath = vfs.fullPath(node);
+        }
+        QB.sub_Close();
+        throw Object.assign(new Error("RUN"), signal);
     };
 
     this.sub_Read = function(values) {
         for (var i=0; i < values.length; i++) {
+            // qb64-ide: QBasic error 4
+            if (_readCursorPosition >= _dataBulk.length) { throw new Error("Out of DATA"); }
             values[i] = _dataBulk[_readCursorPosition];
             _readCursorPosition += 1;
         }
@@ -3748,6 +4384,7 @@ var QB = new function() {
         _lastTextX = 0;
         _locX = 0;
         _locY = 0;
+        _viewTop = 0; _viewBottom = -1; // qb64-ide: SCREEN removes the VIEW PRINT window
 
         _windowAspect[0] = false;
         _strokeDrawLength = 4;
@@ -3806,15 +4443,29 @@ var QB = new function() {
         }
     }
 
-    function _scrollScreenText() {
-        for (var i=1; i < _screenText.length; i++) {
+    function _scrollScreenText(top, bot) {
+        // qb64-ide: top and bot (0-based rows) limit the scroll to a VIEW PRINT window
+        if (top == undefined) { top = 0; }
+        if (bot == undefined || bot > _screenText.length-1) { bot = _screenText.length-1; }
+        if (bot < top) { return; }
+        for (var i=top+1; i <= bot; i++) {
             _screenText[i-1] = _screenText[i];
         }
         var col = [];
         for (var j=0; j < Math.floor(_width()/QB.func__FontWidth()); j++) {
             col.push({ text: " " });
         }
-        _screenText[_screenText.length-1] = col;
+        _screenText[bot] = col;
+    }
+
+    // qb64-ide: CLS empties the rows it clears, so SCREEN() no longer returns the old text
+    function _clearScreenText(top, bot) {
+        if (bot > _screenText.length-1) { bot = _screenText.length-1; }
+        for (var i=top; i <= bot; i++) {
+            var row = _screenText[i];
+            if (!row) { continue; }
+            for (var j=0; j < row.length; j++) { row[j] = { text: " " }; }
+        }
     }
 
     function _setScreenText(text) {
@@ -3872,6 +4523,7 @@ var QB = new function() {
             throw new Error("Invalid file handle");
         }
 
+        if (_fileHandles[fh].mode == QB.RANDOM) { return _fileHandles[fh].record + 1; }
         return _fileHandles[fh].offset + 1;
     };
 
@@ -3880,6 +4532,13 @@ var QB = new function() {
             throw new Error("Invalid file handle");
         }
 
+        pos = Math.floor(_assertNumber(pos));
+        if (pos < 1) { throw new Error("Bad record number"); }
+        if (_fileHandles[fh].mode == QB.RANDOM) {
+            _fileHandles[fh].record = pos - 1;
+            _fileHandles[fh].offset = (pos - 1) * _fileHandles[fh].recLen;
+            return;
+        }
         _fileHandles[fh].offset = pos - 1;
     };
 
@@ -3902,7 +4561,7 @@ var QB = new function() {
             s = s.substring(0, 1);
         }
         else {
-            s = String.fromCharCode(s);
+            s = QB.func_Chr(s); // qb64-ide patch: map through the CP437 table like CHR$ does
         }
         return "".padStart(ccount, s);
     };
@@ -4131,6 +4790,22 @@ var QB = new function() {
         vfs.writeText(fh.file, _getWriteString(args) + "\r\n");
     }
 
+    // qb64-ide: a number as WRITE writes it: .5, -.25, 1E+20
+    function _writeNumber(v) {
+        if (typeof v != "number") { return String(v); }
+        var t;
+        if (v != 0 && (Math.abs(v) >= 1e16 || Math.abs(v) < 1e-7)) {
+            t = v.toExponential().toUpperCase().replace(/E([+-])(\d)$/, "E$10$2");
+            t = t.replace(/\.?0+E/, "E");
+        }
+        else {
+            t = String(v);
+        }
+        if (t.startsWith("0.")) { t = t.substring(1); }
+        else if (t.startsWith("-0.")) { t = "-" + t.substring(2); }
+        return t;
+    }
+
     function _getWriteString(args) {
         if (!args || !args.length) { return ""; }
         var output = "";
@@ -4138,7 +4813,12 @@ var QB = new function() {
             if (i > 0) {
                 output += ","
             }
-            if (args[i].type == "STRING" && !args[i].value.startsWith('"')) {
+            if (args[i].qb) {
+                // qb64-ide: strings in quotes, numbers without spaces, as in QBasic
+                var v = args[i].value;
+                output += (typeof v == "string") ? "\"" + v + "\"" : _writeNumber(v);
+            }
+            else if (args[i].type == "STRING" && !args[i].value.startsWith('"')) {
                 output += "\"" + args[i].value + "\"";
             }
             else {
@@ -4182,6 +4862,12 @@ var QB = new function() {
         }
     };
     
+    // qb64-ide: how program source files (.bas, .bi, .bm) in the VFS are turned into text, for
+    // $INCLUDE and Import. null: one character per byte, as the IDE stores them. The embedded
+    // player sets a decoder for UTF-8 and code page 437 files (see qbjs/runner.js).
+    var _sourceDecoder = null;
+    this.setSourceDecoder = function(fn) { _sourceDecoder = fn || null; };
+
     this.sub_Fetch = async function(url, fetchRes) {
         var vfs = GX.vfs();
         var vfsCwd = GX.vfsCwd();
@@ -4190,7 +4876,8 @@ var QB = new function() {
             fetchRes.ok = true;
             fetchRes.status = 200;
             fetchRes.statusText = "";
-            fetchRes.text = vfs.readText(file);
+            fetchRes.text = (_sourceDecoder && /\.(bas|bi|bm)$/i.test(file.name))
+                ? _sourceDecoder(new Uint8Array(file.data)) : vfs.readText(file);
         }
         else {
             var response = await fetch(url);

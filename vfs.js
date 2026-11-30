@@ -136,6 +136,24 @@ let VFS = function() {
         return file.data.slice(offset, offset + length);
     };
 
+    // qb64-ide: the file or folder called name in the folder parent: the exact name first,
+    // or else one that differs only in case, as DOS file names ignore case
+    // (OPEN "name.dat" finds NAME.DAT). Node properties such as "parent" are never matched.
+    this.findChild = function(parent, name) {
+        if (!parent || name == undefined) { return undefined; }
+        var vfs = this;
+        function isChild(key) {
+            var n = parent[key];
+            return key != "parent" && n && (n.type == vfs.FILE || n.type == vfs.DIRECTORY);
+        }
+        if (isChild(name)) { return parent[name]; }
+        var u = String(name).toUpperCase();
+        for (var key in parent) {
+            if (key.toUpperCase() == u && isChild(key)) { return parent[key]; }
+        }
+        return undefined;
+    };
+
     this.getNode = function(path, parent) {
         let parts = this.tokenizePath(path);
         if (parts.isRoot) {
@@ -150,16 +168,15 @@ let VFS = function() {
                 // move along, nothing to see here
             }
             else if (parts[i] == "..") {
-                if (node == null || node.parent == undefined) {
-                    node = _root;
-                }
-                else {
-                    node = node.parent;
-                    parent = node;
-                }
+                // qb64-ide: go up from the folder reached so far (at the start, the current
+                // folder). Upstream went to the root but kept looking in the current folder,
+                // so "..\SETTINGS.DAT" from a subfolder was not found.
+                var current = (node == null) ? parent : node;
+                node = (current && current.parent) ? current.parent : _root;
+                parent = node;
             }
             else {
-                node = parent[parts[i]];
+                node = this.findChild(parent, parts[i]); // qb64-ide: DOS names ignore case
                 parent = node;
                 if (node == undefined) {
                     return null;

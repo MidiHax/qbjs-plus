@@ -1,7 +1,7 @@
-/* qbjs+: compiles and runs a program with the QBJS engine.
+/* qbjs+: compiles and runs a program with the QBJS+ engine.
  *
- * Shared by the IDE (app.js) and the embedded player, so both run programs the same way.
- * Needs qbjs/vfs.js, gx/gx.js, qbjs/qb.js and qbjs/qb2js.js loaded first. Knows nothing
+ * Shared by the QBJS+ IDE and the embedded player (embed/player.js), so both run programs the
+ * same way. Needs vfs.js, gx/gx.js, qb.js and qb2js.js loaded first. Knows nothing
  * about the page around it: what to show is left to the callbacks.
  *
  *   const result = await QBRunner.run({
@@ -12,7 +12,7 @@
  *     ready,             optional promise awaited before the first compile (fonts, say)
  *     decodeSource(bytes), optional: turns a source file's bytes (a Uint8Array) into text, for
  *                        $INCLUDE files and programs started by RUN "name". Without it, one
- *                        character per byte, as the IDE stores files.
+ *                        character per byte, as the QBJS+ IDE stores files.
  *     args,              optional: COMMAND$ (the arguments, as typed after the program name)
  *     onTitle(text),     optional: _TITLE calls this instead of renaming the page
  *     onCompile(label),                       before each compile

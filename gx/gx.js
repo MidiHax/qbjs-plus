@@ -2279,12 +2279,18 @@ var GX = new function() {
         }
     }
 
+    // qbjs+: the font images are found relative to gx.js, not the page, so the engine works
+    // from any folder of a site. QB.setAssetBase sets the engine folder (the one holding gx/).
+    var _assetBase = (typeof document != "undefined" && document.currentScript && document.currentScript.src)
+        ? new URL("..", document.currentScript.src).href : "";
+    this.setAssetBase = function(url) { _assetBase = url || ""; };
+
     function _fontCreateDefault (fid) {
         var filename = null;
         if (fid == GX.FONT_DEFAULT_BLACK) {
-            filename = "gx/__gx_font_default_black.png";
+            filename = _assetBase + "gx/__gx_font_default_black.png";
         } else {
-            filename = "gx/__gx_font_default.png";
+            filename = _assetBase + "gx/__gx_font_default.png";
         }
 
         _fonts[fid-1].eid = GX.entityCreate(filename, 6, 8, 1);

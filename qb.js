@@ -4920,6 +4920,20 @@ var QB = new function() {
     var _sourceDecoder = null;
     this.setSourceDecoder = function(fn) { _sourceDecoder = fn || null; };
 
+    // qbjs+: the engine's own files (the lib/ modules here, the font images in gx/gx.js) are
+    // found relative to the folder qb.js was loaded from, not the page, so the engine works
+    // from any folder of a site. QB.setAssetBase(url) changes the folder ("" = the page's).
+    var _assetBase = (typeof document != "undefined" && document.currentScript && document.currentScript.src)
+        ? new URL(".", document.currentScript.src).href : "";
+    this.setAssetBase = function(url) {
+        _assetBase = url ? new URL(url, document.baseURI).href : "";
+        if (GX.setAssetBase) { GX.setAssetBase(_assetBase); }
+    };
+    this.assetBase = function() { return _assetBase; };
+
+    // qbjs+: the QBJS+ release (README.md says which QBJS it is based on)
+    this.plusVersion = "1.0.0";
+
     this.sub_Fetch = async function(url, fetchRes) {
         var vfs = GX.vfs();
         var vfsCwd = GX.vfsCwd();
@@ -4932,6 +4946,8 @@ var QB = new function() {
                 ? _sourceDecoder(new Uint8Array(file.data)) : vfs.readText(file);
         }
         else {
+            // qbjs+: lib/... is the engine's library (a program's own lib/ folder in the VFS wins, above)
+            if (_assetBase && /^lib\//i.test(url)) { url = new URL(url, _assetBase).href; }
             var response = await fetch(url);
             var responseText = await(response.text());
             fetchRes.ok = response.ok;

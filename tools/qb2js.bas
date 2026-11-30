@@ -73,8 +73,8 @@ Type Variable
     isArray As Integer
     arraySize As Integer
     typeId As Integer
-    fixedLen As String ' qb64-ide: length expression for STRING * n, or ""
-    suffixed As Integer ' qb64-ide: declared with a type suffix (k$, k%), not plain (k, DIM k AS ...)
+    fixedLen As String ' qbjs+: length expression for STRING * n, or ""
+    suffixed As Integer ' qbjs+: declared with a type suffix (k$, k%), not plain (k, DIM k AS ...)
 End Type
 
 Type Label
@@ -90,7 +90,7 @@ Type Container
     caseCount As Integer
     caseVar As String
     everyCase As Integer
-    ' qb64-ide: jump targets when blocks are compiled as jumps (see BeginGotoScope)
+    ' qbjs+: jump targets when blocks are compiled as jumps (see BeginGotoScope)
     gTop As Integer
     gEnd As Integer
     gNext As Integer
@@ -132,22 +132,22 @@ Dim Shared As String condWords(4)
 Dim Shared As Integer forceSelfConvert
 Dim Shared As Integer optionExplicit
 Dim Shared As Integer optionExplicitArray
-' qb64-ide: ON ERROR support
+' qbjs+: ON ERROR support
 ReDim Shared As Label codeLabels(0)    ' every line label: text = upper-case name, index = next line
 ReDim Shared As String errHandlers(0)  ' labels named by ON ERROR GOTO
 ReDim Shared As String refLabels(0)    ' labels named by GOTO or RESTORE anywhere in the source
 Dim Shared As Integer onErrorMode      ' the program uses ON ERROR: wrap statements to catch errors
 Dim Shared As Integer errRegLine       ' JS line where error handlers are registered
 Dim Shared As Integer errCopyMode      ' converting the copy of the main program that runs an error handler
-' qb64-ide: GOTO support
+' qbjs+: GOTO support
 Dim Shared As Integer gotoMode         ' the code being converted is compiled as jumps
-' qb64-ide: QBasic variable names: k, k$ and k% are different variables (see FindVariable)
+' qbjs+: QBasic variable names: k, k$ and k% are different variables (see FindVariable)
 Dim Shared As Integer qbNames
-Dim Shared As Integer debugMode       ' qb64-ide: add a debugger hook before each line (see DebugHook)
-Dim Shared As Integer debugLastLine    ' qb64-ide: lines index of the last line given a hook
-Dim Shared As String debugScope        ' qb64-ide: "" in the main program, else the method's JS name
-Dim Shared As String debugScopes       ' qb64-ide: the variables of each scope, for QB.dbgScopes
-Dim Shared As Integer debugInfoLine    ' qb64-ide: JS line that gets the QB.dbgScopes call
+Dim Shared As Integer debugMode       ' qbjs+: add a debugger hook before each line (see DebugHook)
+Dim Shared As Integer debugLastLine    ' qbjs+: lines index of the last line given a hook
+Dim Shared As String debugScope        ' qbjs+: "" in the main program, else the method's JS name
+Dim Shared As String debugScopes       ' qbjs+: the variables of each scope, for QB.dbgScopes
+Dim Shared As Integer debugInfoLine    ' qbjs+: JS line that gets the QB.dbgScopes call
 Dim Shared As Integer gotoIsMain       ' ... and it is the main program
 Dim Shared As Integer gotoOpenLine     ' JS line that starts the jump loop
 ReDim Shared As String gotoLabels(0)   ' jump targets: index = target number, label name or "" for internal ones
@@ -228,7 +228,7 @@ End Function
 
 Sub Compile (source As String, moduleName As String, selfConvert)
     ResetDataStructures
-    ' qb64-ide: QBasic variable names for programs. The compiler itself and imported QBJS
+    ' qbjs+: QBasic variable names for programs. The compiler itself and imported QBJS
     ' libraries keep QBJS names, as their native JavaScript blocks use them.
     ' (set with True/False: NOT is bitwise in QBJS, so it needs -1/0, not a JS boolean)
     If Not selfConvert AndAlso moduleName = "" Then qbNames = True Else qbNames = False
@@ -273,14 +273,14 @@ Sub Compile (source As String, moduleName As String, selfConvert)
     AddJSLine 0, "/* static method variables: */ "
     staticVarLine = UBound(jsLines)
     AddJSLine 0, ""
-    debugInfoLine = UBound(jsLines) ' qb64-ide
+    debugInfoLine = UBound(jsLines) ' qbjs+
     debugScopes = ""
     debugScope = ""
 
     AddJSLine 0, "async function main() {"
 
     If Not selfConvert And moduleName = "" Then AddJSLine 0, "QB.start();"
-    If debugMode AndAlso qbNames Then AddJSLine 0, "QB.dbgMain((___x) => eval(___x));" ' qb64-ide: the main program's variables
+    If debugMode AndAlso qbNames Then AddJSLine 0, "QB.dbgMain((___x) => eval(___x));" ' qbjs+: the main program's variables
 
     If Not selfConvert And moduleName = "" Then
         Dim mtest As Method
@@ -293,13 +293,13 @@ Sub Compile (source As String, moduleName As String, selfConvert)
         End If
     End If
     AddJSLine 0, ""
-    ' qb64-ide: error handlers named by ON ERROR GOTO are registered on this line
+    ' qbjs+: error handlers named by ON ERROR GOTO are registered on this line
     If Not selfConvert Then FindErrorHandlers
     errRegLine = UBound(jsLines)
 
     InitData
 
-    ' qb64-ide: the main program is made of the lines before the first method, the lines
+    ' qbjs+: the main program is made of the lines before the first method, the lines
     ' between methods and the lines after the last one. They are listed first, so that
     ' they can be checked for GOTO before they are converted.
     ReDim As Integer segStart(1), segEnd(1)
@@ -343,15 +343,15 @@ Sub Compile (source As String, moduleName As String, selfConvert)
         ConvertLines segStart(i), segEnd(i), ""
     Next i
     If mainGoto Then EndGotoScope
-    If onErrorMode Then AddErrorHandlers segStart(), segEnd(), segCount ' qb64-ide
+    If onErrorMode Then AddErrorHandlers segStart(), segEnd(), segCount ' qbjs+
     FlushDeferredJS
-    If debugMode AndAlso qbNames Then debugScopes = Chr$(34) + Chr$(34) + ": { name: " + Chr$(34) + "Main program" + Chr$(34) + ", vars: [].concat(" + DebugVarList(globalVars()) + ", " + DebugVarList(localVars()) + ") }" ' qb64-ide
+    If debugMode AndAlso qbNames Then debugScopes = Chr$(34) + Chr$(34) + ": { name: " + Chr$(34) + "Main program" + Chr$(34) + ", vars: [].concat(" + DebugVarList(globalVars()) + ", " + DebugVarList(localVars()) + ") }" ' qbjs+
 
     If Not selfConvert And Not isGX And moduleName = "" Then AddJSLine 0, "QB.end();"
     AddJSLine 0, "} await main();"
 
     ConvertMethods
-    If debugMode AndAlso qbNames Then jsLines(debugInfoLine).text = "QB.dbgScopes({ " + debugScopes + " });" ' qb64-ide
+    If debugMode AndAlso qbNames Then jsLines(debugInfoLine).text = "QB.dbgScopes({ " + debugScopes + " });" ' qbjs+
 
     If Not selfConvert And moduleName = "" Then InitTypes
 
@@ -546,7 +546,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
     Dim loopIndex As String
     Dim sfix As String
     Dim ctype As String
-    debugLastLine = 0 ' qb64-ide
+    debugLastLine = 0 ' qbjs+
 
     ' Add a line as a placeholder for implicit variable declarations
     AddJSLine firstLine, "/* implicit variables: */ "
@@ -557,7 +557,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
         indent = 0
         tempIndent = 0
 
-        ' qb64-ide: labels are jump targets when the code is compiled as jumps. An ON ERROR
+        ' qbjs+: labels are jump targets when the code is compiled as jumps. An ON ERROR
         ' handler's label is an ordinary label: the handler runs in a copy of the main program
         ' that starts at it (see AddErrorHandlers).
         If gotoMode Then
@@ -626,7 +626,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
             If first <> "CASE" AndAlso first <> "END" AndAlso containers(cindex).type = "SELECT" Then AddError i, "Expected CASE expression: " + first
 
             If first = "CONST" AndAlso errCopyMode Then
-                ' qb64-ide: constants are already declared by the main program
+                ' qbjs+: constants are already declared by the main program
 
             ElseIf first = "CONST" Then
                 ReDim As String constParts(0)
@@ -661,12 +661,12 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
 
             ElseIf first = "DIM" Or first = "REDIM" Or first = "STATIC" Or first = "SHARED" Or first = "COMMON" Then
                 js = DeclareVar(parts(), i)
-                ' qb64-ide: in a handler's copy of the main program, DIM sets the main program's
+                ' qbjs+: in a handler's copy of the main program, DIM sets the main program's
                 ' variables again rather than declaring new ones in the handler function
                 If errCopyMode Then js = String.Replace(js, "var ", "")
 
             ElseIf gotoMode AndAlso IsGotoBlockLine(first, parts(), c) Then
-                ' qb64-ide: with GOTO, block statements become jumps (see BeginGotoScope), so that
+                ' qbjs+: with GOTO, block statements become jumps (see BeginGotoScope), so that
                 ' a label can be anywhere, including inside a loop
                 Dim As Integer gti, gci, gsel, gfi, geq, gto, gstep, gcount, gk, gseg, gtoi
                 Dim As String gcond, gvar, gsval, guval, gfstep, gsecond
@@ -1074,14 +1074,14 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
                 js = "QB.halt(); return;"
 
             ElseIf first = "DECLARE" AndAlso c > 1 AndAlso (UCase$(parts(2)) = "SUB" Or UCase$(parts(2)) = "FUNCTION") Then
-                ' qb64-ide: QuickBASIC prototypes (DECLARE SUB x (a$)) are not needed: ignore them
+                ' qbjs+: QuickBASIC prototypes (DECLARE SUB x (a$)) are not needed: ignore them
 
             ElseIf first = "VIEW" AndAlso c > 1 AndAlso UCase$(parts(2)) = "PRINT" Then
-                ' qb64-ide: VIEW PRINT [top TO bottom] sets the text window that PRINT scrolls
+                ' qbjs+: VIEW PRINT [top TO bottom] sets the text window that PRINT scrolls
                 js = ConvertViewPrint(parts(), c, i)
 
             ElseIf first = "ON" AndAlso c > 1 AndAlso UCase$(parts(2)) = "ERROR" Then
-                ' qb64-ide: ON ERROR GOTO label | ON ERROR GOTO 0
+                ' qbjs+: ON ERROR GOTO label | ON ERROR GOTO 0
                 If c = 4 AndAlso UCase$(parts(3)) = "GOTO" Then
                     If parts(4) = "0" Then
                         js = "QB.setErrorHandler(null);"
@@ -1096,7 +1096,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
                 End If
 
             ElseIf first = "RESUME" Then
-                ' qb64-ide: in the handler (the copy of the main program, see AddErrorHandlers)
+                ' qbjs+: in the handler (the copy of the main program, see AddErrorHandlers)
                 ' RESUME returns what to do: 1 = retry, 2 = next statement, or the name of the
                 ' label to go on from. Reached in the main program itself, it is error 20.
                 If Not errCopyMode Then
@@ -1113,7 +1113,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
                 End If
 
             ElseIf first = "GOTO" OrElse first = "GOSUB" OrElse first = "RETURN" OrElse (c = 1 AndAlso IsLineNumber(first)) OrElse OnGotoIndex(parts(), c) > 0 Then
-                ' qb64-ide: jumps, in code compiled as jumps (see BeginGotoScope)
+                ' qbjs+: jumps, in code compiled as jumps (see BeginGotoScope)
                 If Not gotoMode Then
                     AddError i, first + " is not supported here"
                 Else
@@ -1234,7 +1234,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
 
             ElseIf first = "TYPE" Then
                 typeMode = True
-                If Not errCopyMode Then ' qb64-ide: the main program has declared the TYPE
+                If Not errCopyMode Then ' qbjs+: the main program has declared the TYPE
                     Dim qbtype As QBType
                     qbtype.line = i
                     qbtype.name = UCase$(parts(2))
@@ -1292,7 +1292,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
                             If UCase$(parts(j - 1)) = "_CLIPBOARD$" Then Exit For
                             If UCase$(parts(j - 1)) = "_CLIPBOARDIMAGE" Then Exit For
                             If UCase$(parts(1)) = "MID$" Then Exit For
-                            If UCase$(parts(1)) = "OPEN" Then Exit For ' qb64-ide: OPEN ... LEN = n
+                            If UCase$(parts(1)) = "OPEN" Then Exit For ' qbjs+: OPEN ... LEN = n
                         End If
 
                         assignment = j
@@ -1313,7 +1313,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
                     leftConverted = ConvertExpression(leftSide, i)
                     rightConverted = ConvertExpression(rightSide, i)
                     If IsIntegerVar(leftSide) Then rightConverted = "Math.round( " + rightConverted + " )"
-                    rightConverted = AssignValue(leftSide, rightConverted, i) ' qb64-ide: STRING * n, record copies
+                    rightConverted = AssignValue(leftSide, rightConverted, i) ' qbjs+: STRING * n, record copies
                     js = RemoveSuffix(leftConverted) + " = " + rightConverted + ";"
                 Else
                     ' Check to see if there was no space left between the sub name and initial paren
@@ -1346,9 +1346,9 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
             End If
 
             If (indent < 0) Then totalIndent = totalIndent + indent
-            If js = undefined Then js = "" ' qb64-ide: a converter that skipped the statement
-            If js <> "" AndAlso onErrorMode AndAlso Not errCopyMode Then js = WrapForErrors(first, js, lines(i).line) ' qb64-ide
-            If js <> "" AndAlso debugMode AndAlso qbNames Then js = DebugHook(first, l, js, i) + js ' qb64-ide
+            If js = undefined Then js = "" ' qbjs+: a converter that skipped the statement
+            If js <> "" AndAlso onErrorMode AndAlso Not errCopyMode Then js = WrapForErrors(first, js, lines(i).line) ' qbjs+
+            If js <> "" AndAlso debugMode AndAlso qbNames Then js = DebugHook(first, l, js, i) + js ' qbjs+
             If js <> "" Then AddJSLine i, String.PadStart("", (totalIndent + tempIndent) * 3, " ") + js
             If (indent > 0) Then totalIndent = totalIndent + indent
 
@@ -1356,7 +1356,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
 
     Next i
 
-    If gotoMode Then ' qb64-ide: labels after the last line (before END SUB, a SUB, or the end)
+    If gotoMode Then ' qbjs+: labels after the last line (before END SUB, a SUB, or the end)
         For hli = 1 To UBound(codeLabels)
             If codeLabels(hli).index = lastLine + 1 Then
                 AddJSLine lastLine, DefineGotoLabel(codeLabels(hli).text, lastLine)
@@ -1371,7 +1371,7 @@ Sub ConvertLines (firstLine As Integer, lastLine As Integer, functionName As Str
 End Sub
 
 Function LinesUseGoto (firstLine As Integer, lastLine As Integer)
-    ' qb64-ide: True if the lines use GOTO, GOSUB, RETURN, ON ... GOTO/GOSUB, RESUME label,
+    ' qbjs+: True if the lines use GOTO, GOSUB, RETURN, ON ... GOTO/GOSUB, RESUME label,
     ' or a line number as a statement (IF x THEN 100). Native JavaScript blocks are skipped.
     Dim As Integer i, c, rawJS
     Dim w As String
@@ -1402,7 +1402,7 @@ Function LinesUseGoto (firstLine As Integer, lastLine As Integer)
 End Function
 
 Function OnGotoIndex (parts() As String, c As Integer)
-    ' qb64-ide: for ON expr GOTO|GOSUB a, b, c returns the index of GOTO/GOSUB, otherwise 0
+    ' qbjs+: for ON expr GOTO|GOSUB a, b, c returns the index of GOTO/GOSUB, otherwise 0
     ' (ON ERROR and event traps such as ON TIMER are not jumps)
     Dim As Integer k
     Dim w As String
@@ -1420,7 +1420,7 @@ Function OnGotoIndex (parts() As String, c As Integer)
     Next k
 End Function
 
-' qb64-ide: VIEW PRINT [top TO bottom]
+' qbjs+: VIEW PRINT [top TO bottom]
 Function ConvertViewPrint$ (parts() As String, c As Integer, lineNumber As Integer)
     Dim k As Integer
     Dim toAt As Integer
@@ -1456,7 +1456,7 @@ Function IsLineNumber (s As String)
 End Function
 
 Sub BeginGotoScope (isMain As Integer)
-    ' qb64-ide: GOTO support. JavaScript has no goto, so code that uses GOTO or GOSUB is
+    ' qbjs+: GOTO support. JavaScript has no goto, so code that uses GOTO or GOSUB is
     ' compiled as numbered sections inside a loop:
     '
     '   ___d: for (;;) { switch (___pc) { case 0: ... case 7: ... break ___d; } }
@@ -1555,7 +1555,7 @@ Function IsGotoBlockLine (first As String, parts() As String, c As Integer)
 End Function
 
 Function ConvertGoto$ (first As String, parts() As String, c As Integer, lineNumber As Integer)
-    ' qb64-ide: GOTO label, GOSUB label, RETURN [label], ON expr GOTO|GOSUB a, b, c,
+    ' qbjs+: GOTO label, GOSUB label, RETURN [label], ON expr GOTO|GOSUB a, b, c,
     ' and a bare line number (from IF x THEN 100)
     Dim As Integer k, n, j, ret
     Dim As String js, tlist, ov
@@ -1606,7 +1606,7 @@ Function ConvertGoto$ (first As String, parts() As String, c As Integer, lineNum
 End Function
 
 Sub DeferJSLines (startIdx As Integer)
-    ' qb64-ide: moves the JS lines from startIdx on (an error handler function) to the end
+    ' qbjs+: moves the JS lines from startIdx on (an error handler function) to the end
     ' of main(), outside of the jump loop
     Dim As Integer k, n
     For k = startIdx To UBound(jsLines)
@@ -1627,7 +1627,7 @@ Sub FlushDeferredJS
 End Sub
 
 Sub FindErrorHandlers
-    ' qb64-ide: finds the labels named by ON ERROR GOTO. If there are any ON ERROR statements,
+    ' qbjs+: finds the labels named by ON ERROR GOTO. If there are any ON ERROR statements,
     ' statements are compiled so that errors go to the active handler.
     Dim As Integer i, c, n
     ReDim As String hparts(0)
@@ -1649,7 +1649,7 @@ Sub FindErrorHandlers
 End Sub
 
 Sub FindReferencedLabels (sourceLines() As String)
-    ' qb64-ide: collects the names that follow GOTO or RESTORE
+    ' qbjs+: collects the names that follow GOTO or RESTORE
     Dim As Integer i, j, c, n
     ReDim As String rparts(0)
     For i = 1 To UBound(sourceLines)
@@ -1668,7 +1668,7 @@ Sub FindReferencedLabels (sourceLines() As String)
                     rcount = Split(rrest, ",", rnames())
                     For rk = 1 To rcount
                         Dim rname As String: rname = UCase$(String.Trim(rnames(rk)))
-                        ' qb64-ide: RESUME NEXT, RESUME 0 and ON ERROR GOTO 0 do not name a label
+                        ' qbjs+: RESUME NEXT, RESUME 0 and ON ERROR GOTO 0 do not name a label
                         If rname = "0" OrElse (rword = "RESUME" AndAlso rname = "NEXT") Then rname = ""
                         If rname <> "" AndAlso Not IsReferencedLabel(rname) Then
                             n = UBound(refLabels) + 1
@@ -1694,7 +1694,7 @@ Function IsReferencedLabel (labelName As String)
 End Function
 
 Sub AddErrorHandlers (segStart() As Integer, segEnd() As Integer, segCount As Integer)
-    ' qb64-ide: ON ERROR handlers. In QBasic a handler is ordinary main-program code: it can
+    ' qbjs+: ON ERROR handlers. In QBasic a handler is ordinary main-program code: it can
     ' GOSUB and GOTO anywhere in the main program, and run on into the code after it. Here the
     ' main program is compiled once more, as jumps, into a function for each handler, which
     ' starts at the handler's label and shares the main program's variables:
@@ -1762,7 +1762,7 @@ Function ErrorHandlerJSName$ (labelName As String)
 End Function
 
 Function WrapForErrors$ (first As String, js As String, sourceLine As Integer)
-    ' qb64-ide: wraps a compiled statement so an error in it goes to the ON ERROR handler.
+    ' qbjs+: wraps a compiled statement so an error in it goes to the ON ERROR handler.
     ' QB.handleError returns 1 to run the statement again (RESUME), 2 to go on to the next
     ' one (RESUME NEXT), or 0 if the program ended. Block lines (IF, FOR, LOOP, ...) are not
     ' wrapped, since they are only part of a JS statement, and neither are lines with an
@@ -1786,7 +1786,7 @@ Function WrapForErrors$ (first As String, js As String, sourceLine As Integer)
 End Function
 
 Function DebugHook$ (first As String, l As String, js As String, i As Integer)
-    ' qb64-ide: in a debug build, the first statement of each source line starts with
+    ' qbjs+: in a debug build, the first statement of each source line starts with
     '
     '   if (QB.dbgHit(12, "vars.bi")) { await QB.dbgPause(12, "vars.bi", (___x) => eval(___x)); }
     '
@@ -1814,7 +1814,7 @@ Function DebugHook$ (first As String, l As String, js As String, i As Integer)
 End Function
 
 Function DebugVarList$ (vlist() As Variable)
-    ' qb64-ide: the variables of a list as a JavaScript array for QB.dbgScopes:
+    ' qbjs+: the variables of a list as a JavaScript array for QB.dbgScopes:
     ' [{ n: "k$", j: "k$s", t: "STRING", a: 0 }, ...]. Constants, the runtime's own names
     ' (QB.x, GX.x) and SUB/FUNCTION parameters of those types are left out. The list may
     ' name a variable twice (REDIM, SHARED); the debugger shows it once.
@@ -1836,7 +1836,7 @@ Function DebugVarList$ (vlist() As Variable)
 End Function
 
 Function SourceLocation$ (i As Integer)
-    ' qb64-ide: the source line of lines(i) and its file, as JavaScript arguments: 12, ""
+    ' qbjs+: the source line of lines(i) and its file, as JavaScript arguments: 12, ""
     ' for the program, 3, "vars.bi" for an include file (named as its $INCLUDE line does)
     Dim f As String
     f = ""
@@ -1849,7 +1849,7 @@ Function SourceLocation$ (i As Integer)
 End Function
 
 Sub SetDebugMode (d As Integer)
-    ' qb64-ide: compile(src, true) makes a debug build
+    ' qbjs+: compile(src, true) makes a debug build
     debugMode = d
 End Sub
 
@@ -2154,7 +2154,7 @@ Function ConvertSub$ (m As Method, args As String, lineNumber As Integer)
     ElseIf m.name = "Close" Then
         js = CallMethod(m) + "(" + String.Replace(args, "#", "") + ");"
 
-    ElseIf m.name = "Seek" Then ' qb64-ide: allow SEEK #n, pos
+    ElseIf m.name = "Seek" Then ' qbjs+: allow SEEK #n, pos
         js = CallMethod(m) + "(" + ConvertMethodParams(String.Replace(args, "#", ""), lineNumber) + ");"
 
         'ElseIf m.name = "Get" Then
@@ -2228,7 +2228,7 @@ Function ConvertSub$ (m As Method, args As String, lineNumber As Integer)
 
     ElseIf m.name = "_Echo" Or m.name = "Echo" Or m.name = "_LogTrace" Or m.name = "LogTrace" Or m.name = "_LogInfo" Or m.name = "LogInfo" Or _
            m.name = "_LogWarn" Or m.name = "LogWarn" Or m.name = "_LogError" Or m.name = "LogError" Then
-        ' qb64-ide: the message also goes to the IDE's Messages tab, with the line it came from
+        ' qbjs+: the message also goes to the IDE's Messages tab, with the line it came from
         Dim msgArg As String
         msgArg = ConvertMethodParams(args, lineNumber)
         If String.Trim(msgArg) = "" Then msgArg = "''"
@@ -2244,8 +2244,8 @@ End Function
 Function ConvertPut$ (m As Method, args As String, lineNumber As Integer)
     ReDim parts(0) As String
     Dim argc As Integer
-    ConvertPut = "" ' qb64-ide: never null (the ON ERROR wrapper needs a string)
-    ' qb64-ide: screen GET (x1, y1)-(x2, y2), a%() and PUT (x, y), a%() are graphics, not files
+    ConvertPut = "" ' qbjs+: never null (the ON ERROR wrapper needs a string)
+    ' qbjs+: screen GET (x1, y1)-(x2, y2), a%() and PUT (x, y), a%() are graphics, not files
     If Left$(String.Trim(args), 1) = "(" Or UCase$(Left$(String.Trim(args), 4)) = "STEP" Then
         AddWarning lineNumber, "Screen " + UCase$(m.name) + " (graphics) is not supported - ignoring line"
         Exit Function
@@ -2253,7 +2253,7 @@ Function ConvertPut$ (m As Method, args As String, lineNumber As Integer)
     argc = ListSplit(args, parts())
 
     If argc < 3 Then
-        ' qb64-ide: GET #n [, record] without a variable reads into FIELD variables
+        ' qbjs+: GET #n [, record] without a variable reads into FIELD variables
         AddWarning lineNumber, UCase$(m.name) + " without a variable (FIELD buffer) is not supported - ignoring line"
         Exit Function
     End If
@@ -2274,10 +2274,10 @@ Function ConvertPut$ (m As Method, args As String, lineNumber As Integer)
     If FindVariable(vname, v, False) Then
         target = v.jsname
     ElseIf InStr(vname, ".") > 0 AndAlso ResolveFieldVar(vname, v) Then
-        ' qb64-ide: a TYPE field, e.g. GET #1, , r.score or PUT #1, n, team(i).name
+        ' qbjs+: a TYPE field, e.g. GET #1, , r.score or PUT #1, n, team(i).name
         target = ConvertExpression(vname, lineNumber)
     ElseIf pidx > 1 And Right$(vname, 1) = ")" Then
-        ' qb64-ide: an array element, e.g. GET #1, n, team(i)
+        ' qbjs+: an array element, e.g. GET #1, n, team(i)
         If Not FindVariable(Left$(vname, pidx - 1), v, True) Then
             AddWarning lineNumber, "Invalid variable '" + vname + "'"
             Exit Function
@@ -2286,7 +2286,7 @@ Function ConvertPut$ (m As Method, args As String, lineNumber As Integer)
     ElseIf FindVariable(vname, v, True) Then
         target = v.jsname
     Else
-        ' qb64-ide: implicit declaration, as in GET #1, , n%
+        ' qbjs+: implicit declaration, as in GET #1, , n%
         If Not optionExplicit AndAlso IsValidVarname(vname) Then
             RegisterImplicitVar vname, DataTypeFromName(vname), "", lineNumber
         End If
@@ -2339,7 +2339,7 @@ Function ConvertFullScreen$ (args As String)
 End Function
 
 Function ResolveFieldVar (vname As String, v As Variable)
-    ' qb64-ide: finds the type (and fixed string length) of a TYPE field reference such as
+    ' qbjs+: finds the type (and fixed string length) of a TYPE field reference such as
     ' r.score, r.pos.x or team(i).name. Returns False if vname is not one.
     Dim fparts(0) As String
     Dim As Integer n, i, j, pidx, typeId, found
@@ -2372,7 +2372,7 @@ Function ResolveFieldVar (vname As String, v As Variable)
 End Function
 
 Function ResolveVarRef (ref As String, v As Variable)
-    ' qb64-ide: finds the variable (with its type and fixed string length) that a reference
+    ' qbjs+: finds the variable (with its type and fixed string length) that a reference
     ' names: a variable (s), an array element (team(i)) or a TYPE field (r.p.x, team(i).name).
     ' Returns False for anything else, such as an expression.
     Dim As String vname, c
@@ -2402,7 +2402,7 @@ Function ResolveVarRef (ref As String, v As Variable)
 End Function
 
 Function ConvertLenOf$ (arg As String, lineNumber As Integer)
-    ' qb64-ide: returns JS for LEN(arg) when arg is a TYPE variable, a TYPE array element,
+    ' qbjs+: returns JS for LEN(arg) when arg is a TYPE variable, a TYPE array element,
     ' or a fixed-length string variable; otherwise returns "" (use the normal LEN).
     Dim v As Variable
     ConvertLenOf = ""
@@ -2416,7 +2416,7 @@ Function ConvertLenOf$ (arg As String, lineNumber As Integer)
 End Function
 
 Function AssignValue$ (target As String, valueJs As String, lineNumber As Integer)
-    ' qb64-ide: the JS for a value being stored in target. A STRING * n target gets the value
+    ' qbjs+: the JS for a value being stored in target. A STRING * n target gets the value
     ' padded with spaces or cut to n characters, and a TYPE target gets a copy of the record,
     ' as in QBasic (JS objects would otherwise be shared).
     Dim v As Variable
@@ -2431,7 +2431,7 @@ Function AssignValue$ (target As String, valueJs As String, lineNumber As Intege
 End Function
 
 Function InitVarValue$ (bvar As Variable, lineNumber As Integer)
-    ' qb64-ide: initial value of a variable; a STRING * n starts as n CHR$(0) characters.
+    ' qbjs+: initial value of a variable; a STRING * n starts as n CHR$(0) characters.
     If bvar.fixedLen <> "" Then
         InitVarValue = "QB.initFixStr(" + ConvertExpression(bvar.fixedLen, lineNumber) + ")"
     Else
@@ -2440,7 +2440,7 @@ Function InitVarValue$ (bvar As Variable, lineNumber As Integer)
 End Function
 
 Function ConvertOpen$ (args As String, lineNumber As Integer)
-    ' qb64-ide: supports OPEN file [FOR mode] [ACCESS ...] [LOCK ...] AS [#]n [LEN = reclen].
+    ' qbjs+: supports OPEN file [FOR mode] [ACCESS ...] [LOCK ...] AS [#]n [LEN = reclen].
     ' Without FOR the mode is RANDOM, as in QBasic.
     Dim As Integer argc, i, forIdx, asIdx, eqIdx
     ReDim parts(0) As String
@@ -2702,7 +2702,7 @@ Function ConvertRead$ (m As Method, args As String, lineNumber As Integer)
         vars(vcount) = p
     Next i
     vname = GenJSVar
-    ' qb64-ide: read one value at a time, so READ a, b, c assigns a and b before an
+    ' qbjs+: read one value at a time, so READ a, b, c assigns a and b before an
     ' "Out of DATA" error on c, as in QB64. With QBasic names, DATA items are text, and
     ' QB.readValue converts each one to the type of its variable.
     js = "var " + vname + " = new Array(1); "
@@ -2721,7 +2721,7 @@ Function ConvertRead$ (m As Method, args As String, lineNumber As Integer)
 End Function
 
 Function ReadKind$ (vartype As String)
-    ' qb64-ide: how READ converts a DATA item: S = string, I = integer, N = number, "" = guess
+    ' qbjs+: how READ converts a DATA item: S = string, I = integer, N = number, "" = guess
     Dim t As String: t = NormalizeType(vartype)
     If t = "STRING" Then
         ReadKind = "S"
@@ -2815,13 +2815,13 @@ Function ConvertPSet$ (args As String, lineNumber As Integer)
     firstParam = ConvertExpression(firstParam, lineNumber)
     If (String.Trim(firstParam) = "") Then firstParam = "undefined, undefined"
 
-    theRest = ConvertOptionalParams(theRest, lineNumber) ' qb64-ide
+    theRest = ConvertOptionalParams(theRest, lineNumber) ' qbjs+
 
     ConvertPSet = sstep + ", " + firstParam + ", " + theRest
 End Function
 
 Function ConvertOptionalParams$ (args As String, lineNumber As Integer)
-    ' qb64-ide: arguments that may be left out, as in CIRCLE (x, y), r, c, , , .5. Each empty
+    ' qbjs+: arguments that may be left out, as in CIRCLE (x, y), r, c, , , .5. Each empty
     ' argument becomes undefined (the runtime's default); upstream left ", , ," in the
     ' JavaScript. Without empty arguments the result is the same as before.
     Dim As String rest, item, js
@@ -2865,7 +2865,7 @@ Function ConvertOptionalParams$ (args As String, lineNumber As Integer)
 End Function
 
 Function ConvertPrintItems$ (item As String, lineNumber As Integer)
-    ' qb64-ide: converts one PRINT item, which may be several items written next to each
+    ' qbjs+: converts one PRINT item, which may be several items written next to each
     ' other without ; (QBasic allows "Zorag"q$ and SPC(4) "text"). SPC(n) and TAB(n) become
     ' markers that QB.sub_Print and QB.sub_PrintToFile turn into spaces.
     Dim As String rest, piece, js, u
@@ -2895,7 +2895,7 @@ Function ConvertPrintItems$ (item As String, lineNumber As Integer)
 End Function
 
 Function PrintItemEnd (text As String)
-    ' qb64-ide: length of the first item in text: the whole text, unless it continues with
+    ' qbjs+: length of the first item in text: the whole text, unless it continues with
     ' another item without an operator in between: after SPC(...) / TAB(...), after a string
     ' literal, or before one.
     Dim As Integer k, depth, inQuote, n
@@ -2985,7 +2985,7 @@ Function StartsWithOperator (text As String)
 End Function
 
 Function ConvertPrintItems$ (item As String, lineNumber As Integer)
-    ' qb64-ide: converts one PRINT item, which may be several items written next to each
+    ' qbjs+: converts one PRINT item, which may be several items written next to each
     ' other without ; (QBasic allows "Zorag"q$ and SPC(4) "text"). SPC(n) and TAB(n) become
     ' markers that QB.sub_Print and QB.sub_PrintToFile turn into spaces.
     Dim As String rest, piece, js, u
@@ -3015,7 +3015,7 @@ Function ConvertPrintItems$ (item As String, lineNumber As Integer)
 End Function
 
 Function PrintItemEnd (text As String)
-    ' qb64-ide: length of the first item in text: the whole text, unless it continues with
+    ' qbjs+: length of the first item in text: the whole text, unless it continues with
     ' another item without an operator in between: after SPC(...) / TAB(...), after a string
     ' literal, or before one.
     Dim As Integer k, depth, inQuote, n
@@ -3168,10 +3168,10 @@ Function ConvertPrint$ (m As Method, args As String, lineNumber As Integer)
             End If
 
         ElseIf qbNames AndAlso Not usingMode Then
-            ' qb64-ide: SPC(n), TAB(n), and items written next to each other ("a"b$)
+            ' qbjs+: SPC(n), TAB(n), and items written next to each other ("a"b$)
             js = js + ConvertPrintItems(parts(i), lineNumber)
         ElseIf qbNames AndAlso Not usingMode Then
-            ' qb64-ide: SPC(n), TAB(n), and items written next to each other ("a"b$)
+            ' qbjs+: SPC(n), TAB(n), and items written next to each other ("a"b$)
             js = js + ConvertPrintItems(parts(i), lineNumber)
         Else
             js = js + ConvertExpression(parts(i), lineNumber)
@@ -3223,7 +3223,7 @@ Function ConvertWrite$ (m As Method, args As String, lineNumber As Integer)
         End If
 
         If qbNames Then
-            ' qb64-ide: the value of every item is passed (upstream passed the JavaScript text of
+            ' qbjs+: the value of every item is passed (upstream passed the JavaScript text of
             ' anything but a variable, so WRITE #1, -2.5 wrote "- 2.5" and x + 1 wrote " x + 1")
             js = js + "{ qb:1, type:'" + t + "', value:" + String.Trim(ConvertExpression(parts(i), lineNumber)) + "}"
         ElseIf isVar Then
@@ -3279,7 +3279,7 @@ Function ConvertFileLineInput$ (m As Method, args As String, lineNumber As Integ
     vname = GenJSVar
     js = "var " + vname + " = new Array(1); "
     js = js + CallMethod(m) + "(" + fh + ", " + vname + "); "
-    js = js + ConvertExpression(retvar, lineNumber) + " = " + AssignValue(retvar, vname + "[0]", lineNumber) + "; " ' qb64-ide
+    js = js + ConvertExpression(retvar, lineNumber) + " = " + AssignValue(retvar, vname + "[0]", lineNumber) + "; " ' qbjs+
 
     ConvertFileLineInput = js
 End Function
@@ -3329,7 +3329,7 @@ Function ConvertInput$ (m As Method, args As String, lineNumber As Integer)
         ElseIf vartype = "SINGLE" Or vartype = "DOUBLE" Or vartype = "_FLOAT" Then
             js = js + ConvertExpression(vars(i), lineNumber) + " = QB.toFloat(" + vname + "[" + Str$(i - 1) + "]); "
         Else
-            js = js + ConvertExpression(vars(i), lineNumber) + " = " + AssignValue(vars(i), vname + "[" + Str$(i - 1) + "]", lineNumber) + "; " ' qb64-ide
+            js = js + ConvertExpression(vars(i), lineNumber) + " = " + AssignValue(vars(i), vname + "[" + Str$(i - 1) + "]", lineNumber) + "; " ' qbjs+
         End If
         'End If
     Next i
@@ -3359,7 +3359,7 @@ Function ConvertFileInput$ (m As Method, args As String, lineNumber As Integer)
 
     Dim i As Integer
     If qbNames Then
-        ' qb64-ide: QBasic INPUT #. The runtime reads the values as a stream, numbers and
+        ' qbjs+: QBasic INPUT #. The runtime reads the values as a stream, numbers and
         ' strings by QBasic's rules, so it is told which variables are numbers (S, I, N; U =
         ' unknown), and QB.readValue converts each value to its variable's type.
         Dim As String ikinds, itargets, ikind
@@ -3389,7 +3389,7 @@ Function ConvertFileInput$ (m As Method, args As String, lineNumber As Integer)
         ElseIf vartype = "SINGLE" Or vartype = "DOUBLE" Or vartype = "_FLOAT" Then
             js = js + ConvertExpression(parts(i), lineNumber) + " = QB.toFloat(" + vname + "[" + Str$(i - 2) + "]); "
         Else
-            js = js + ConvertExpression(parts(i), lineNumber) + " = " + AssignValue(parts(i), vname + "[" + Str$(i - 2) + "]", lineNumber) + "; " ' qb64-ide
+            js = js + ConvertExpression(parts(i), lineNumber) + " = " + AssignValue(parts(i), vname + "[" + Str$(i - 2) + "]", lineNumber) + "; " ' qbjs+
         End If
     Next i
 
@@ -3652,7 +3652,7 @@ Function DeclareVar$ (parts() As String, lineNumber As Integer)
         vnamecount = ListSplit(Join(parts(), nextIdx, -1, " "), varnames())
         For i = 1 To vnamecount
             vname = String.Trim(varnames(i))
-            bvar.suffixed = False ' qb64-ide: DIM AS type name: a plain name
+            bvar.suffixed = False ' qbjs+: DIM AS type name: a plain name
             pstart = InStr(vname, "(")
             If pstart > 0 Then
                 bvar.isArray = True
@@ -3693,7 +3693,7 @@ Function DeclareVar$ (parts() As String, lineNumber As Integer)
                     vpartcount = 3
                 End If
             End If
-            ' qb64-ide: DIM k$ / DIM a$(10) are suffixed names; DIM k AS STRING is a plain one.
+            ' qbjs+: DIM k$ / DIM a$(10) are suffixed names; DIM k AS STRING is a plain one.
             ' The type comes from the name without its dimensions (upstream read it from
             ' "a$(10)", which gave SINGLE).
             Dim vbase As String
@@ -3805,7 +3805,7 @@ End Function
 Sub RegisterImplicitVar (varname As String, dataType As String, arraySize As String, lineNumber As Integer)
     Dim ivar As Variable
     ivar.name = RemoveSuffix(varname)
-    ivar.suffixed = (RemoveSuffix(varname) <> String.Trim(varname)) ' qb64-ide
+    ivar.suffixed = (RemoveSuffix(varname) <> String.Trim(varname)) ' qbjs+
     ivar.type = dataType
     If arraySize <> "" Then ivar.isArray = True
     jsLines(implicitVarLine).text = jsLines(implicitVarLine).text + RegisterVar(ivar, "", False, False, "", arraySize, lineNumber)
@@ -3871,7 +3871,7 @@ Function InitTypeValue$ (vtype As String, lineNumber As Integer)
             Dim i As Integer
             For i = 1 To UBound(typeVars)
                 If typeId = typeVars(i).typeId Then
-                    value = value + typeVars(i).name + ":" + InitVarValue(typeVars(i), lineNumber) + "," ' qb64-ide: STRING * n fields
+                    value = value + typeVars(i).name + ":" + InitVarValue(typeVars(i), lineNumber) + "," ' qbjs+: STRING * n fields
                 End If
             Next i
             value = Left$(value, Len(value) - 1) + "}"
@@ -3981,7 +3981,7 @@ Function ConvertExpression$ (ex As String, lineNumber As Integer)
                             End If
                         Else
                             ' Check for implicit variable declaration
-                            ' (qb64-ide: with QBasic names a bare name is never an array, so
+                            ' (qbjs+: with QBasic names a bare name is never an array, so
                             ' a = 1 is a new variable even if there is an array a(); see UBOUND)
                             If Not qbNames AndAlso Not memberRef AndAlso FindVariable(word, bvar, True) Then
                                 js = js + " " + bvar.jsname
@@ -4062,10 +4062,10 @@ Function ConvertExpression$ (ex As String, lineNumber As Integer)
                         js = js + fneg + "QB.arrayValue(" + bvar.jsname + ", [" + ConvertExpression(ex2, lineNumber) + "]).value"
                     End If
                 ElseIf UCase$(String.Trim(word)) = "LEN" AndAlso ConvertLenOf(ex2, lineNumber) <> "" Then
-                    ' qb64-ide: byte size of a TYPE variable, or the declared size of a STRING * n
+                    ' qbjs+: byte size of a TYPE variable, or the declared size of a STRING * n
                     js = js + fneg + "(" + ConvertLenOf(ex2, lineNumber) + ")"
                 ElseIf FindMethod(word, m, "FUNCTION", True) Then
-                    ' qb64-ide: UBOUND(a) and LBOUND(a) name an array without (), as in QBasic
+                    ' qbjs+: UBOUND(a) and LBOUND(a) name an array without (), as in QBasic
                     If qbNames AndAlso (UCase$(String.Trim(word)) = "UBOUND" Or UCase$(String.Trim(word)) = "LBOUND") Then ex2 = ArrayArgument(ex2)
                     js = js + fneg + "(" + CallMethod(m) + "(" + ConvertMethodParams(ex2, lineNumber) + "))"
                 Else
@@ -4217,7 +4217,7 @@ Function CallMethod$ (m As Method)
 End Function
 
 Function FindVariable (varname As String, bvar As Variable, isArray As Integer)
-    ' qb64-ide: with qbNames, a name with a type suffix (k$, k%) finds the variable of that
+    ' qbjs+: with qbNames, a name with a type suffix (k$, k%) finds the variable of that
     ' type, and a name without one (k) finds the variable declared without a suffix (k, or
     ' DIM k AS ...), or else k!. So k, k$ and k% are three variables, as in QBasic.
     ' Without qbNames, the suffix is ignored, as in QBJS.
@@ -4269,7 +4269,7 @@ Function FindVariableIn (vlist() As Variable, fvarname As String, isArray As Int
 End Function
 
 Function ArrayArgument$ (args As String)
-    ' qb64-ide: turns "a, 2" into "a(), 2" when a is an array, for UBOUND/LBOUND
+    ' qbjs+: turns "a, 2" into "a(), 2" when a is an array, for UBOUND/LBOUND
     ReDim As String aparts(0)
     Dim As Integer n, k
     Dim av As Variable
@@ -4288,7 +4288,7 @@ Function ArrayArgument$ (args As String)
 End Function
 
 Function SpelledName$ (bvar As Variable)
-    ' qb64-ide: the name as it would be written for this variable (k$ for a suffixed string)
+    ' qbjs+: the name as it would be written for this variable (k$ for a suffixed string)
     If qbNames AndAlso bvar.suffixed Then
         SpelledName = RemoveSuffix(bvar.name) + SuffixForType(NormalizeType(bvar.type))
     Else
@@ -4297,7 +4297,7 @@ Function SpelledName$ (bvar As Variable)
 End Function
 
 Function NewVarJSName$ (bvar As Variable)
-    ' qb64-ide: the JavaScript name of a new variable: VarJSName (dots become $_), and with
+    ' qbjs+: the JavaScript name of a new variable: VarJSName (dots become $_), and with
     ' qbNames, a suffixed variable gets a type tag (k$ -> k$s, k% -> k$i), and if the name is
     ' still taken by another variable (a plain variable and an array may share a name in
     ' QBasic), $a or $v is added.
@@ -4474,7 +4474,7 @@ Sub ConvertMethods ()
                     If parts(3) = "true" Then
                         bvar.isArray = True
                     End If
-                    ' qb64-ide: a parameter written with a suffix (a$) is a suffixed variable
+                    ' qbjs+: a parameter written with a suffix (a$) is a suffixed variable
                     bvar.suffixed = qbNames AndAlso (RemoveSuffix(parts(1)) <> String.Trim(parts(1)))
                     bvar.jsname = NewVarJSName(bvar)
                     AddVariable bvar, localVars()
@@ -4491,7 +4491,7 @@ Sub ConvertMethods ()
                            typeName = "INTEGER" Or typeName = "_UNSIGNED INTEGER" Or _
                            typeName = "LONG" Or typeName = "_UNSIGNED LONG" Or _
                            typeName = "_INTEGER64" Or typeName = "_UNSIGNED _INTEGER64" Then
-                            ' qb64-ide: the parameter's JS name is known (a lookup by the bare name
+                            ' qbjs+: the parameter's JS name is known (a lookup by the bare name
                             ' would not find a suffixed parameter such as n%)
                             intConv = intConv + bvar.jsname + " = Math.round(" + bvar.jsname + "); "
 
@@ -4514,7 +4514,7 @@ Sub ConvertMethods ()
                 fvar.type = DataTypeFromName(methods(i).name)
                 fvar.fixedLen = ""
                 If FindTypeId(methods(i).returnType) > 0 Then
-                    ' qb64-ide: a FUNCTION ... AS a TYPE starts with an empty record of that
+                    ' qbjs+: a FUNCTION ... AS a TYPE starts with an empty record of that
                     ' TYPE, so f.x = ... works and a FUNCTION that never sets it returns zeros,
                     ' as QBasic would. Other AS types are left as they were (not enforced).
                     fvar.type = methods(i).returnType
@@ -4527,14 +4527,14 @@ Sub ConvertMethods ()
             currentMethod = RemoveSuffix(methods(i).name)
 
 
-            ' qb64-ide: a method that uses GOTO or GOSUB is compiled as jumps
+            ' qbjs+: a method that uses GOTO or GOSUB is compiled as jumps
             Dim methodGoto As Integer
             methodGoto = LinesUseGoto(methods(i).line + 1, lastLine - 1)
             If methodGoto Then BeginGotoScope False
-            debugScope = methods(i).jsname ' qb64-ide
+            debugScope = methods(i).jsname ' qbjs+
             ConvertLines methods(i).line + 1, lastLine - 1, methods(i).name
             If methodGoto Then EndGotoScope
-            If debugMode AndAlso qbNames Then ' qb64-ide: the method's variables, for the debugger
+            If debugMode AndAlso qbNames Then ' qbjs+: the method's variables, for the debugger
                 debugScopes = debugScopes + ", " + JSStringLiteral(methods(i).jsname) + ": { name: " + JSStringLiteral(methods(i).type + " " + methods(i).name) + ", vars: " + DebugVarList(localVars()) + " }"
             End If
             If methods(i).type = "FUNCTION" Then
@@ -4648,7 +4648,7 @@ Sub ReadLinesFromText (sourceText As String)
     Dim lcount As Integer
     Dim i As Integer
     lcount = Split(sourceText, LF, sourceLines())
-    FindReferencedLabels sourceLines() ' qb64-ide
+    FindReferencedLabels sourceLines() ' qbjs+
     For i = 1 To lcount
         Dim fline As String
         fline = sourceLines(i)
@@ -4729,7 +4729,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
     quoteDepth = 0
     Dim includeExit As Integer
     Dim i As Integer
-    ' qb64-ide: in a DATA line, ' and REM are part of the data ("DATA rabbit's foot")
+    ' qbjs+: in a DATA line, ' and REM are part of the data ("DATA rabbit's foot")
     Dim isData As Integer: isData = False
     If qbNames AndAlso Not rawJS Then isData = IsDataLine(fline)
     For i = 1 To Len(fline)
@@ -4772,7 +4772,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
                             Exit Function
                         End If
 
-                        ' qb64-ide: the include gets a module object of its own. (The including
+                        ' qbjs+: the include gets a module object of its own. (The including
                         ' file's object was changed in place before, so its lines read before a
                         ' nested $INCLUDE were reported as being in the nested file.)
                         Dim As Object savedModule
@@ -4825,7 +4825,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
 
     ' Step 3: Determine whether this line contains a data statement or line label
     Dim index As Integer
-    ' qb64-ide: a line number ("10 PRINT"), which is a label
+    ' qbjs+: a line number ("10 PRINT"), which is a label
     If IsLineNumber(words(1)) Then
         index = UBound(dataLabels) + 1
         ReDim _Preserve As Label dataLabels(index)
@@ -4839,7 +4839,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
         fline = Mid$(LTrim$(fline), Len(words(1)) + 1)
         wcount = SLSplit(fline, words(), False)
     End If
-    ' qb64-ide: a label followed by a statement on the same line ("oops: PRINT ERR"). Only
+    ' qbjs+: a label followed by a statement on the same line ("oops: PRINT ERR"). Only
     ' names used by GOTO or RESTORE count, so "CLS: PRINT" is still two statements.
     If wcount > 1 AndAlso String.EndsWith(words(1), ":") AndAlso IsReferencedLabel(UCase$(Left$(words(1), Len(words(1)) - 1))) Then
         rawJS = ReadLine(lineIndex, words(1), rawJS) ' records the label
@@ -4852,7 +4852,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
             ReDim _Preserve As Label dataLabels(index)
             dataLabels(index).text = Left$(UCase$(words(1)), Len(words(1)) - 1)
             dataLabels(index).index = UBound(dataArray)
-            ' qb64-ide: remember where code labels are, for ON ERROR GOTO
+            ' qbjs+: remember where code labels are, for ON ERROR GOTO
             index = UBound(codeLabels) + 1
             ReDim _Preserve As Label codeLabels(index)
             codeLabels(index).text = dataLabels(UBound(dataLabels)).text
@@ -4865,7 +4865,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
         Dim dcount As Integer
         ReDim As String de(0)
         If qbNames Then
-            ' qb64-ide: each item is kept as text (READ converts it to the variable's type):
+            ' qbjs+: each item is kept as text (READ converts it to the variable's type):
             ' a quoted item as written, an unquoted one trimmed, so "DATA Chain Mail" works
             dstr = Mid$(LTrim$(fline), 5)
             dcount = SplitDataItems(dstr, de())
@@ -4883,7 +4883,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
     End If
 
     ' Step 4: Determine whether this line contains a single line if/then or if/then/else statement
-    ' qb64-ide: with QBasic rules, AddStatements splits the line: a one-line IF takes the
+    ' qbjs+: with QBasic rules, AddStatements splits the line: a one-line IF takes the
     ' rest of the line, so IF a THEN x: IF b THEN y nests, as in QBasic
     If qbNames Then
         AddStatements lineIndex, fline
@@ -4904,7 +4904,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
         End If
     Next i
 
-    ' qb64-ide: IF condition GOTO label (no THEN)
+    ' qbjs+: IF condition GOTO label (no THEN)
     If ifIdx = 1 AndAlso thenIdx = 0 AndAlso gotoIdx > 2 Then
         AddLine lineIndex, Join(words(), 1, gotoIdx - 1, " ") + " Then"
         AddSubLines lineIndex, Join(words(), gotoIdx, -1, " ")
@@ -4939,7 +4939,7 @@ Function ReadLine (lineIndex As Integer, fline As String, rawJS As Integer)
 End Function
 
 Sub AddStatements (lineIndex As Integer, text As String)
-    ' qb64-ide: adds the statements of a line (or of the THEN/ELSE part of a one-line IF)
+    ' qbjs+: adds the statements of a line (or of the THEN/ELSE part of a one-line IF)
     ' as separate lines. Statements are separated by colons outside quotes, except that a
     ' one-line IF takes the rest of the line:
     '
@@ -5071,7 +5071,7 @@ Function FindStatementColon (text As String)
 End Function
 
 Function IsDataLine (fline As String)
-    ' qb64-ide: True for "DATA ..." and "10 DATA ..."
+    ' qbjs+: True for "DATA ..." and "10 DATA ..."
     Dim t As String
     Dim k As Integer
     IsDataLine = False
@@ -5086,7 +5086,7 @@ Function IsDataLine (fline As String)
 End Function
 
 Function SplitDataItems (dstr As String, items() As String)
-    ' qb64-ide: splits the text after DATA into items, as JavaScript string literals.
+    ' qbjs+: splits the text after DATA into items, as JavaScript string literals.
     ' Items are separated by commas outside quotes, and an unquoted colon ends the list.
     ' A quoted item is the text between the quotes; an unquoted one is trimmed.
     Dim As Integer k, n, inQuote, quoted, atEnd
@@ -5185,7 +5185,7 @@ Sub FindMethods
             Dim pstart As Integer
             Dim mname As String
             Dim pend
-            Dim mrtype As String ' qb64-ide: the type in "FUNCTION f (...) AS type", or ""
+            Dim mrtype As String ' qbjs+: the type in "FUNCTION f (...) AS type", or ""
             Dim mrest As String
             mrtype = ""
             mstr = Join(parts(), 2, -1, " ")
@@ -5193,7 +5193,7 @@ Sub FindMethods
             If pstart = 0 Then
                 argstr = ""
                 mname = mstr
-                ' qb64-ide: FUNCTION f AS type, without parentheses: the name is the first word
+                ' qbjs+: FUNCTION f AS type, without parentheses: the name is the first word
                 If pcount >= 4 Then
                     If UCase$(parts(3)) = "AS" Then
                         mname = parts(2)
@@ -5255,7 +5255,7 @@ Sub FindMethods
                         args = args + argname + ":" + typeName + ":" + isArray
                     Else
                         If qbNames Then
-                            args = args + argname + ":" + DataTypeFromName(argname) + ":" + isArray ' qb64-ide: a$() is a STRING array
+                            args = args + argname + ":" + DataTypeFromName(argname) + ":" + isArray ' qbjs+: a$() is a STRING array
                         Else
                             args = args + argname + ":" + DataTypeFromName(aparts(1)) + ":" + isArray
                         End If
@@ -5268,7 +5268,7 @@ Sub FindMethods
             End If
 
             AddMethod m, "", True
-            ' qb64-ide: the declared return type, if any (AddMethod takes it from the suffix)
+            ' qbjs+: the declared return type, if any (AddMethod takes it from the suffix)
             If word = "FUNCTION" AndAlso mrtype <> "" Then methods(UBound(methods)).returnType = mrtype
         ElseIf word = "END" AndAlso UBound(parts) > 1 Then
             word = UCase$(parts(2))
@@ -5841,7 +5841,7 @@ Sub AddJSLine (sourceLine As Integer, jsline As String)
 End Sub
 
 Sub AddWarning (sourceLine As Integer, msgText As String)
-    If errCopyMode Then Exit Sub ' qb64-ide: the main program has reported it
+    If errCopyMode Then Exit Sub ' qbjs+: the main program has reported it
     Dim lcount As Integer: lcount = UBound(warnings) + 1
     ReDim _Preserve As CodeLine warnings(lcount)
     Dim l As Integer
@@ -5856,7 +5856,7 @@ Sub AddWarning (sourceLine As Integer, msgText As String)
 End Sub
 
 Sub AddError (sourceLine As Integer, msgText As String)
-    If errCopyMode Then Exit Sub ' qb64-ide: the main program has reported it
+    If errCopyMode Then Exit Sub ' qbjs+: the main program has reported it
     AddWarning sourceLine, msgText
     warnings(UBound(warnings)).mtype = MERROR
 End Sub
@@ -5867,7 +5867,7 @@ Sub AddConst (vname As String, methodName As String)
     v.name = vname
     v.isConst = True
     If qbNames AndAlso RemoveSuffix(vname) <> vname Then
-        ' qb64-ide: FindVariable compares names without their suffix, so CONST HELLO$ = "hi"
+        ' qbjs+: FindVariable compares names without their suffix, so CONST HELLO$ = "hi"
         ' is kept as HELLO (suffixed, so a bare HELLO is another name), with the JavaScript
         ' name it is declared with (see ConstJSName)
         v.name = RemoveSuffix(vname)
@@ -5881,7 +5881,7 @@ Sub AddConst (vname As String, methodName As String)
     End If
 End Sub
 
-' qb64-ide: the JavaScript name of a CONST. With qbNames a suffix becomes a tag, as for
+' qbjs+: the JavaScript name of a CONST. With qbNames a suffix becomes a tag, as for
 ' variables, so CONST N% = 3 is "const N$ci = 3" (N% is not a JavaScript name). Otherwise,
 ' and without a suffix, the name is used as it is.
 Function ConstJSName$ (cname As String)
@@ -6652,7 +6652,7 @@ Sub InitQBMethods
     AddQBMethod "FUNCTION", "_Display", False
     AddQBMethod "SUB", "_Display", False
     AddQBMethod "SUB", "_Echo", False
-    AddQBMethod "SUB", "_LogTrace", False ' qb64-ide: QB64-PE logging, to the Messages tab
+    AddQBMethod "SUB", "_LogTrace", False ' qbjs+: QB64-PE logging, to the Messages tab
     AddQBMethod "SUB", "_LogInfo", False
     AddQBMethod "SUB", "_LogWarn", False
     AddQBMethod "SUB", "_LogError", False
@@ -6771,11 +6771,11 @@ Sub InitQBMethods
     AddQBMethod "FUNCTION", "Environ", False
     AddQBMethod "SUB", "Environ", False
     AddQBMethod "SUB", "Error", False
-    AddQBMethod "SUB", "Run", False ' qb64-ide: RUN ["program"]
-    AddQBMethod "FUNCTION", "Err", False ' qb64-ide
-    AddQBMethod "FUNCTION", "Erl", False ' qb64-ide
-    AddQBMethod "FUNCTION", "_ErrorLine", False ' qb64-ide
-    AddQBMethod "FUNCTION", "_ErrorMessage$", False ' qb64-ide
+    AddQBMethod "SUB", "Run", False ' qbjs+: RUN ["program"]
+    AddQBMethod "FUNCTION", "Err", False ' qbjs+
+    AddQBMethod "FUNCTION", "Erl", False ' qbjs+
+    AddQBMethod "FUNCTION", "_ErrorLine", False ' qbjs+
+    AddQBMethod "FUNCTION", "_ErrorMessage$", False ' qbjs+
     AddQBMethod "FUNCTION", "EOF", False
     AddQBMethod "FUNCTION", "Exp", False
     AddQBMethod "SUB", "Files", True

@@ -210,7 +210,7 @@ var QB = new function() {
     var _locX = 0;
     var _lastTextX = 0;
     var _locY = 0;
-    var _viewTop = 0;     // qb64-ide: VIEW PRINT window, as 0-based rows. _viewBottom is -1 for the
+    var _viewTop = 0;     // qbjs+: VIEW PRINT window, as 0-based rows. _viewBottom is -1 for the
     var _viewBottom = -1; // default window (every row but the last), -2 after VIEW PRINT (every row)
     var _nextImageId = 1000;
     var _nextFontId = 1000;
@@ -346,9 +346,9 @@ var QB = new function() {
     };
 
     this.start = function() {
-        _resetErrorState(); // qb64-ide
-        _dataBulk = []; // qb64-ide: no DATA left over from the previous run
-        _viewTop = 0; _viewBottom = -1; // qb64-ide: no VIEW PRINT window
+        _resetErrorState(); // qbjs+
+        _dataBulk = []; // qbjs+: no DATA left over from the previous run
+        _viewTop = 0; _viewBottom = -1; // qbjs+: no VIEW PRINT window
         _activeImage = 0;
         _currScreenImage = null;
         _dataLabelMap = {};
@@ -418,7 +418,7 @@ var QB = new function() {
     this.vfsCwd = function() { return GX.vfsCwd(); }
 
     this.downloadFile = async function(data, defaultName, types) {
-        // qb64-ide: a sandboxed or cross-origin frame (the embedded player) may not show the
+        // qbjs+: a sandboxed or cross-origin frame (the embedded player) may not show the
         // save picker (SecurityError); then fall back to a download link, as without one.
         let picked = false;
         if (window.showSaveFilePicker) {
@@ -589,7 +589,7 @@ var QB = new function() {
         });
     }
 
-    // qb64-ide: COMMAND$ and _COMMANDCOUNT come from QB.setCommand (qbjs/runner.js sets them
+    // qbjs+: COMMAND$ and _COMMANDCOUNT come from QB.setCommand (qbjs/runner.js sets them
     // for each run; the embedded player passes its args). COMMAND$ is the whole argument text,
     // COMMAND$(n) the nth argument (quotes group words: a "b c" is two arguments), COMMAND$(0)
     // the program, as in QB64. Upstream always returned "" and 0.
@@ -720,7 +720,7 @@ var QB = new function() {
         // The canvas handles this for us, this method is included for compatibility
     };
 
-    // qb64-ide: _ECHO and QB64-PE's _LOGTRACE, _LOGINFO, _LOGWARN and _LOGERROR write to the
+    // qbjs+: _ECHO and QB64-PE's _LOGTRACE, _LOGINFO, _LOGWARN and _LOGERROR write to the
     // JavaScript console as before, and also to the handler the IDE sets (its Messages tab),
     // with the source line and file ("" for the program, else the $INCLUDE name).
     var _messageHandler = null;
@@ -780,7 +780,7 @@ var QB = new function() {
         _locX = 0;
         _lastTextX = 0;
         _locY = 0;
-        _viewTop = 0; _viewBottom = -1; // qb64-ide
+        _viewTop = 0; _viewBottom = -1; // qbjs+
         _initScreenText();
     };
 
@@ -925,7 +925,7 @@ var QB = new function() {
         _lastLimitTime = new Date();
     };
 
-    // qb64-ide: the debugger. A debug build (compile(src, true)) starts each source line with
+    // qbjs+: the debugger. A debug build (compile(src, true)) starts each source line with
     //   if (QB.dbgHit(line, file)) { await QB.dbgPause(line, file, evalFn); }
     // where file is "" for the program and the $INCLUDE name for an include file. dbgHit is
     // called for every line, so it only looks up the line in the breakpoints. dbgPause waits
@@ -1636,7 +1636,7 @@ var QB = new function() {
         return Math.tanh(x);
     };
 
-    // qb64-ide: with a title handler (the embedded player's), _TITLE goes to it instead of
+    // qbjs+: with a title handler (the embedded player's), _TITLE goes to it instead of
     // renaming the page; without one (the IDE), it sets document.title as before.
     var _titleHandler = null, _title = "";
     this.setTitleHandler = function(fn) { _titleHandler = fn || null; _title = ""; };
@@ -1743,7 +1743,7 @@ var QB = new function() {
             }
             return;
         }
-        // qb64-ide: closing a file number that is not open is not an error in QBasic/QB64
+        // qbjs+: closing a file number that is not open is not an error in QBasic/QB64
         delete _fileHandles[fh];
     };
 
@@ -1757,7 +1757,7 @@ var QB = new function() {
         
         ctx = _images[_activeImage].ctx;
         _flushScreenCache(_images[_activeImage]);
-        // qb64-ide: with a VIEW PRINT window, CLS and CLS 2 clear the window; CLS 0 (and 1) the whole screen
+        // qbjs+: with a VIEW PRINT window, CLS and CLS 2 clear the window; CLS 0 (and 1) the whole screen
         if (_viewBottom >= 0 && method != 0 && method != 1) {
             var fh = QB.func__FontHeight(), top = _viewTopRow(), bot = _viewBot();
             ctx.clearRect(0, top * fh, _width(), (bot - top + 1) * fh);
@@ -2198,12 +2198,12 @@ var QB = new function() {
 
     this.sub_Error = function(errorNumber) {
         errorNumber = Math.floor(_assertNumber(errorNumber));
-        // qb64-ide: the error carries its number, for ERR in an ON ERROR handler
+        // qbjs+: the error carries its number, for ERR in an ON ERROR handler
         var msg = _errorMessages[errorNumber] || ("Unhandled Error #" + errorNumber);
         throw Object.assign(new Error(msg), { _qbErr: errorNumber });
     };
 
-    // qb64-ide: ON ERROR GOTO support. The compiler turns each error handler into a function
+    // qbjs+: ON ERROR GOTO support. The compiler turns each error handler into a function
     // that returns 1 for RESUME, 2 for RESUME NEXT and -1 if it runs off its end, and
     // wraps each statement so that an error calls handleError. As in QB64, a handler that
     // ends without RESUME ends the program, and ON ERROR GOTO 0 inside a handler only turns
@@ -2352,7 +2352,7 @@ var QB = new function() {
         return Math.floor(_height() / QB.func__FontHeight());
     }
 
-    // qb64-ide: VIEW PRINT [top TO bottom]. PRINT and INPUT scroll only the rows of the window,
+    // qbjs+: VIEW PRINT [top TO bottom]. PRINT and INPUT scroll only the rows of the window,
     // CLS clears only the window, and LOCATE must stay inside it. As in QBasic and QB64, the
     // default window leaves out the bottom row (row 25 in SCREEN 0); VIEW PRINT with no rows,
     // or VIEW PRINT 1 TO 25, makes the whole screen scroll.
@@ -2567,7 +2567,7 @@ var QB = new function() {
         if (!preventNewline) {
             _locX = 0;
             _lastTextX = 0;
-            await _newLine(); // qb64-ide: VIEW PRINT
+            await _newLine(); // qbjs+: VIEW PRINT
         }
 
         if (values.length < 2) {
@@ -2581,7 +2581,7 @@ var QB = new function() {
         }
     }
 
-    // qb64-ide: reads one INPUT # value from the file position, as QBasic does. Values may
+    // qbjs+: reads one INPUT # value from the file position, as QBasic does. Values may
     // continue on the next line, and the next INPUT # goes on from where this one stopped.
     // A number ends at a space, comma or line end; text that is not a number reads as 0.
     // A string ends at a comma or line end (spaces around it are removed), unless it is
@@ -2637,7 +2637,7 @@ var QB = new function() {
         return m ? Number(m[0].replace(/[dD]/, "E")) : 0;
     }
 
-    // qb64-ide: reads a line and moves past its line ending. Upstream added text.length + 1,
+    // qbjs+: reads a line and moves past its line ending. Upstream added text.length + 1,
     // which stopped on the LF of a CR+LF line (PRINT # writes CR+LF), so the next read
     // returned an empty line.
     function _readFileLine(fh) {
@@ -2656,7 +2656,7 @@ var QB = new function() {
         if (_fileHandles[fh].mode != QB.INPUT) {
             throw new Error("Bad file mode");
         }
-        // qb64-ide: QBasic INPUT # (kinds says which values are numbers: I, N; S, U = text)
+        // qbjs+: QBasic INPUT # (kinds says which values are numbers: I, N; S, U = text)
         if (kinds != undefined) {
             for (var ki = 0; ki < returnValues.length; ki++) {
                 returnValues[ki] = _inputFileValue(_fileHandles[fh], kinds[ki] == "I" || kinds[ki] == "N");
@@ -2997,7 +2997,7 @@ var QB = new function() {
     this.sub_Locate = function(row, col) {
         // TODO: implement cursor positioning/display parameters
         if (row != undefined && _viewBottom >= 0) {
-            // qb64-ide: with a VIEW PRINT window the row must be inside it (QB64 also allows the row below it)
+            // qbjs+: with a VIEW PRINT window the row must be inside it (QB64 also allows the row below it)
             var r = parseInt(_assertNumber(row));
             if (r < _viewTopRow() + 1 || r > _viewBot() + 2) { QB.sub_Error(5); }
         }
@@ -3053,11 +3053,11 @@ var QB = new function() {
         var vfs = GX.vfs();
         var vfsCwd = GX.vfsCwd();
         var filename = vfs.getFileName(path);
-        var parentNode = _parentDirectory(vfs, path, vfsCwd); // qb64-ide
+        var parentNode = _parentDirectory(vfs, path, vfsCwd); // qbjs+
         vfs.createDirectory(filename, parentNode);
     }
 
-    // qb64-ide: the folder that a file or folder path is in, relative to the current folder
+    // qbjs+: the folder that a file or folder path is in, relative to the current folder
     // (cwd) unless the path starts at the root. Throws "Path not found" if it doesn't exist.
     function _parentDirectory(vfs, path, cwd) {
         var parts = vfs.tokenizePath(String(path));
@@ -3153,14 +3153,14 @@ var QB = new function() {
     this.sub_Open = async function(path, mode, handle, recLen) {
         var vfs = GX.vfs();
         var vfsCwd = GX.vfsCwd();
-        // qb64-ide: RANDOM files open like BINARY ones (existing file, or a new empty one)
+        // qbjs+: RANDOM files open like BINARY ones (existing file, or a new empty one)
         // and remember the record length, default 128 as in QBasic.
         if (mode == QB.RANDOM) {
             recLen = (recLen == undefined) ? 128 : Math.floor(_assertNumber(recLen));
             if (!(recLen >= 1 && recLen <= 32767)) { throw new Error("Bad record length"); }
         }
        if (mode == QB.OUTPUT || mode == QB.APPEND || mode == QB.BINARY || mode == QB.RANDOM) {
-            // qb64-ide: the folder is found relative to the current folder, and a missing
+            // qbjs+: the folder is found relative to the current folder, and a missing
             // folder is "Path not found" (upstream looked from the root, and used the current
             // folder if the path was not found)
             var filename = vfs.getFileName(path);
@@ -3170,7 +3170,7 @@ var QB = new function() {
                 file = vfs.getNode(path, vfsCwd);
             }
             else {
-                // qb64-ide: OUTPUT empties an existing file, also one whose name differs in
+                // qbjs+: OUTPUT empties an existing file, also one whose name differs in
                 // case (DOS names ignore case), instead of adding a second file
                 file = vfs.findChild(parentNode, filename);
                 if (file && file.type == vfs.FILE) { file.data = new ArrayBuffer(0); }
@@ -3402,7 +3402,7 @@ var QB = new function() {
         _strokeDrawColor = _color(color);
     };
 
-    // qb64-ide: SPC(n) and TAB(n) in PRINT. The compiler passes these markers, which
+    // qbjs+: SPC(n) and TAB(n) in PRINT. The compiler passes these markers, which
     // QB.sub_Print and QB.sub_PrintToFile turn into spaces (_printSpacing).
     this.printSpc = function(n) { return { _qbPrint: "SPC", n: _assertNumber(n) }; };
     this.printTab = function(n) { return { _qbPrint: "TAB", n: _assertNumber(n) }; };
@@ -3430,7 +3430,7 @@ var QB = new function() {
         if (_fileHandles[fh].mode != QB.OUTPUT && _fileHandles[fh].mode != QB.APPEND) {
             throw new Error("Bad file mode");
         }
-        // qb64-ide: the column is kept per file, so TAB and comma zones count from the
+        // qbjs+: the column is kept per file, so TAB and comma zones count from the
         // start of the line, also after PRINT #n, ...; (upstream counted from the last item)
         var handle = _fileHandles[fh];
         var locX = handle.col || 0;
@@ -3510,7 +3510,7 @@ var QB = new function() {
             else {
                 var str = args[ai];
                 if (str && str._qbPrint) {
-                    // qb64-ide: SPC(n) / TAB(n)
+                    // qbjs+: SPC(n) / TAB(n)
                     str = _printSpacing(str, _locX, _textColumns());
                 }
                 // non-negative numbers are prefixed with a space
@@ -3531,7 +3531,7 @@ var QB = new function() {
                         var subline = sublines[j];
 
                         if (j > 0) {
-                            // qb64-ide: wrap to the next line, scrolling the VIEW PRINT window at its bottom
+                            // qbjs+: wrap to the next line, scrolling the VIEW PRINT window at its bottom
                             await _newLine();
                             _locX = 0;
                             x = 0;
@@ -3555,7 +3555,7 @@ var QB = new function() {
                     }
 
                     if (i < lines.length-1) {
-                        await _newLine(); // qb64-ide: VIEW PRINT
+                        await _newLine(); // qbjs+: VIEW PRINT
                         _locX = 0;
                         x = 0;
                     }
@@ -3568,7 +3568,7 @@ var QB = new function() {
         if (!preventNewline) {
             _locX = 0;
             _lastTextX = 0;
-            await _newLine(); // qb64-ide: VIEW PRINT
+            await _newLine(); // qbjs+: VIEW PRINT
         }
     };
 
@@ -3783,7 +3783,7 @@ var QB = new function() {
     async function _printScroll() {
         var ctx = _images[_activeImage].ctx;
         if (_viewTopRow() > 0 || _viewBot() < _textRows() - 1) {
-            // qb64-ide: scroll only the rows of the VIEW PRINT window
+            // qbjs+: scroll only the rows of the VIEW PRINT window
             var fh = QB.func__FontHeight(), w = ctx.canvas.width, top = _viewTopRow(), bot = _viewBot();
             _flushScreenCache(_images[_activeImage]);
             if (bot > top) {
@@ -3862,7 +3862,7 @@ var QB = new function() {
         }
     }
 
-    // qb64-ide: GET/PUT rewritten to support RANDOM files (record numbers, fixed record length),
+    // qbjs+: GET/PUT rewritten to support RANDOM files (record numbers, fixed record length),
     // fixed-length strings (STRING * n) and 64-bit integers. BINARY behaviour is unchanged.
     var _typeSizes = {
         "_BYTE": 1, "_UNSIGNED _BYTE": 1, "INTEGER": 2, "_UNSIGNED INTEGER": 2,
@@ -3893,7 +3893,7 @@ var QB = new function() {
         return _typeSize(type, undefined, false);
     };
 
-    // qb64-ide: STRING * n values. Assigned values are padded with spaces or cut to n
+    // qbjs+: STRING * n values. Assigned values are padded with spaces or cut to n
     // characters; new ones start as n CHR$(0) characters, as in QB64.
     this.fixStr = function(value, len) {
         return _fixString(value, Math.max(0, Math.floor(len)));
@@ -3904,7 +3904,7 @@ var QB = new function() {
         return (len > 0) ? "\x00".repeat(len) : "";
     };
 
-    // qb64-ide: copy of a TYPE value for assignment (r2 = r1), so the two records don't share
+    // qbjs+: copy of a TYPE value for assignment (r2 = r1), so the two records don't share
     // one JS object. Nested TYPE fields are copied too; other objects (images, JS objects
     // from QBJS libraries) are kept by reference.
     this.copyRec = function(value) {
@@ -4255,7 +4255,7 @@ var QB = new function() {
         fh.offset = position + data.byteLength;
     }
 
-    // qb64-ide: READ converts a DATA item (text) to the type of its variable:
+    // qbjs+: READ converts a DATA item (text) to the type of its variable:
     // S = string, I = integer, N = number, "" = a number if it looks like one
     this.readValue = function(value, kind) {
         if (value == undefined) { value = ""; }
@@ -4270,7 +4270,7 @@ var QB = new function() {
         return value;
     };
 
-    // qb64-ide: RUN ["program"]. Closes all files and ends the program with a signal that
+    // qbjs+: RUN ["program"]. Closes all files and ends the program with a signal that
     // the run loop catches (qbjs/runner.js QBRunner.run), which then compiles and starts the program named
     // (or this one again). The name is relative to the current folder; without an extension,
     // .BAS is added if there is no such file. RUN with a line number starts from the top.
@@ -4294,7 +4294,7 @@ var QB = new function() {
 
     this.sub_Read = function(values) {
         for (var i=0; i < values.length; i++) {
-            // qb64-ide: QBasic error 4
+            // qbjs+: QBasic error 4
             if (_readCursorPosition >= _dataBulk.length) { throw new Error("Out of DATA"); }
             values[i] = _dataBulk[_readCursorPosition];
             _readCursorPosition += 1;
@@ -4436,7 +4436,7 @@ var QB = new function() {
         _lastTextX = 0;
         _locX = 0;
         _locY = 0;
-        _viewTop = 0; _viewBottom = -1; // qb64-ide: SCREEN removes the VIEW PRINT window
+        _viewTop = 0; _viewBottom = -1; // qbjs+: SCREEN removes the VIEW PRINT window
 
         _windowAspect[0] = false;
         _strokeDrawLength = 4;
@@ -4496,7 +4496,7 @@ var QB = new function() {
     }
 
     function _scrollScreenText(top, bot) {
-        // qb64-ide: top and bot (0-based rows) limit the scroll to a VIEW PRINT window
+        // qbjs+: top and bot (0-based rows) limit the scroll to a VIEW PRINT window
         if (top == undefined) { top = 0; }
         if (bot == undefined || bot > _screenText.length-1) { bot = _screenText.length-1; }
         if (bot < top) { return; }
@@ -4510,7 +4510,7 @@ var QB = new function() {
         _screenText[bot] = col;
     }
 
-    // qb64-ide: CLS empties the rows it clears, so SCREEN() no longer returns the old text
+    // qbjs+: CLS empties the rows it clears, so SCREEN() no longer returns the old text
     function _clearScreenText(top, bot) {
         if (bot > _screenText.length-1) { bot = _screenText.length-1; }
         for (var i=top; i <= bot; i++) {
@@ -4613,7 +4613,7 @@ var QB = new function() {
             s = s.substring(0, 1);
         }
         else {
-            s = QB.func_Chr(s); // qb64-ide patch: map through the CP437 table like CHR$ does
+            s = QB.func_Chr(s); // qbjs+ patch: map through the CP437 table like CHR$ does
         }
         return "".padStart(ccount, s);
     };
@@ -4842,7 +4842,7 @@ var QB = new function() {
         vfs.writeText(fh.file, _getWriteString(args) + "\r\n");
     }
 
-    // qb64-ide: a number as WRITE writes it: .5, -.25, 1E+20
+    // qbjs+: a number as WRITE writes it: .5, -.25, 1E+20
     function _writeNumber(v) {
         if (typeof v != "number") { return String(v); }
         var t;
@@ -4866,7 +4866,7 @@ var QB = new function() {
                 output += ","
             }
             if (args[i].qb) {
-                // qb64-ide: strings in quotes, numbers without spaces, as in QBasic
+                // qbjs+: strings in quotes, numbers without spaces, as in QBasic
                 var v = args[i].value;
                 output += (typeof v == "string") ? "\"" + v + "\"" : _writeNumber(v);
             }
@@ -4914,7 +4914,7 @@ var QB = new function() {
         }
     };
     
-    // qb64-ide: how program source files (.bas, .bi, .bm) in the VFS are turned into text, for
+    // qbjs+: how program source files (.bas, .bi, .bm) in the VFS are turned into text, for
     // $INCLUDE and Import. null: one character per byte, as the IDE stores them. The embedded
     // player sets a decoder for UTF-8 and code page 437 files (see qbjs/runner.js).
     var _sourceDecoder = null;

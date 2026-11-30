@@ -351,7 +351,7 @@ function _QB() {
         return String(value).toUpperCase();
     }
 
-    // qb64-ide: the compiler uses these for STRING * n values and record copies (see qb.js).
+    // qbjs+: the compiler uses these for STRING * n values and record copies (see qb.js).
     function fixStr(value, len) {
         var s = (value == undefined) ? "" : String(value);
         len = Math.max(0, Math.floor(len));

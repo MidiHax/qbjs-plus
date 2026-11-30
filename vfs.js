@@ -136,7 +136,7 @@ let VFS = function() {
         return file.data.slice(offset, offset + length);
     };
 
-    // qb64-ide: the file or folder called name in the folder parent: the exact name first,
+    // qbjs+: the file or folder called name in the folder parent: the exact name first,
     // or else one that differs only in case, as DOS file names ignore case
     // (OPEN "name.dat" finds NAME.DAT). Node properties such as "parent" are never matched.
     this.findChild = function(parent, name) {
@@ -168,7 +168,7 @@ let VFS = function() {
                 // move along, nothing to see here
             }
             else if (parts[i] == "..") {
-                // qb64-ide: go up from the folder reached so far (at the start, the current
+                // qbjs+: go up from the folder reached so far (at the start, the current
                 // folder). Upstream went to the root but kept looking in the current folder,
                 // so "..\SETTINGS.DAT" from a subfolder was not found.
                 var current = (node == null) ? parent : node;
@@ -176,7 +176,7 @@ let VFS = function() {
                 parent = node;
             }
             else {
-                node = this.findChild(parent, parts[i]); // qb64-ide: DOS names ignore case
+                node = this.findChild(parent, parts[i]); // qbjs+: DOS names ignore case
                 parent = node;
                 if (node == undefined) {
                     return null;

@@ -1,4 +1,4 @@
-/* qb64-ide: compiles and runs a program with the QBJS engine.
+/* qbjs+: compiles and runs a program with the QBJS engine.
  *
  * Shared by the IDE (app.js) and the embedded player, so both run programs the same way.
  * Needs qbjs/vfs.js, gx/gx.js, qbjs/qb.js and qbjs/qb2js.js loaded first. Knows nothing

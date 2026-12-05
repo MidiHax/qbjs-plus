@@ -2995,8 +2995,9 @@ var QB = new function() {
         return 0;
     }
 
+    // qbjs+: LINE INPUT never prints INPUT's "? ", with a prompt ("text"; or "text",) or without
     this.sub_LineInput = async function(values, preventNewline, addQuestionPrompt, prompt) {
-        await QB.sub_Input(values, preventNewline, addQuestionPrompt, prompt);
+        await QB.sub_Input(values, preventNewline, false, prompt === undefined ? "" : prompt);
     }
 
     this.sub_LineInputFromFile = async function(fh, returnValues) {
@@ -5006,7 +5007,7 @@ var QB = new function() {
     this.assetBase = function() { return _assetBase; };
 
     // qbjs+: the QBJS+ release (README.md says which QBJS it is based on)
-    this.plusVersion = "1.3.0";
+    this.plusVersion = "1.3.1";
 
     // qbjs+: whether a file the program opens that isn't in the VFS is fetched from the web
     // server, relative to the page (QBJS's way of reaching files hosted next to a program).
